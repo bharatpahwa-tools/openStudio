@@ -86,9 +86,33 @@ const BLUEPRINT_PREVIEWS: BlueprintPreview[] = [
           <div class="nav-brand">
             <span class="brand-glyph" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none">
-                <rect x="3" y="4" width="7" height="6" rx="2" stroke="currentColor" stroke-width="2" />
-                <rect x="14" y="4" width="7" height="6" rx="2" stroke="currentColor" stroke-width="2" />
-                <rect x="8.5" y="14" width="7" height="6" rx="2" stroke="currentColor" stroke-width="2" />
+                <rect
+                  x="3"
+                  y="4"
+                  width="7"
+                  height="6"
+                  rx="2"
+                  stroke="currentColor"
+                  stroke-width="2"
+                />
+                <rect
+                  x="14"
+                  y="4"
+                  width="7"
+                  height="6"
+                  rx="2"
+                  stroke="currentColor"
+                  stroke-width="2"
+                />
+                <rect
+                  x="8.5"
+                  y="14"
+                  width="7"
+                  height="6"
+                  rx="2"
+                  stroke="currentColor"
+                  stroke-width="2"
+                />
                 <path d="M6.5 10v2.5h11V10M12 12.5V14" stroke="currentColor" stroke-width="1.75" />
               </svg>
             </span>
@@ -154,10 +178,18 @@ const BLUEPRINT_PREVIEWS: BlueprintPreview[] = [
           </div>
         </section>
 
-        <section id="workbench" class="showcase-section" aria-label="Interactive architecture preview">
+        <section
+          id="workbench"
+          class="showcase-section"
+          aria-label="Interactive architecture preview"
+        >
           <div class="showcase-card">
             <div class="showcase-toolbar">
-              <div class="blueprint-tabs" role="tablist" aria-label="Preview architecture blueprint">
+              <div
+                class="blueprint-tabs"
+                role="tablist"
+                aria-label="Preview architecture blueprint"
+              >
                 @for (item of previews; track item.id) {
                   <button
                     type="button"
@@ -320,7 +352,11 @@ const BLUEPRINT_PREVIEWS: BlueprintPreview[] = [
                   <h3>Jump right into a blueprint</h3>
                   <p>Start with a calibrated topology or launch a blank open board.</p>
                 </div>
-                <button type="button" class="cta-secondary cta-compact" (click)="store.launchSimulator()">
+                <button
+                  type="button"
+                  class="cta-secondary cta-compact"
+                  (click)="store.launchSimulator()"
+                >
                   Open Blank Studio
                 </button>
               </div>
@@ -510,7 +546,9 @@ const BLUEPRINT_PREVIEWS: BlueprintPreview[] = [
       cursor: pointer;
       display: grid;
       place-items: center;
-      transition: background-color 140ms ease, color 140ms ease;
+      transition:
+        background-color 140ms ease,
+        color 140ms ease;
     }
 
     .theme-pill:hover {
@@ -532,7 +570,9 @@ const BLUEPRINT_PREVIEWS: BlueprintPreview[] = [
       display: inline-flex;
       align-items: center;
       gap: 0.35rem;
-      transition: background-color 140ms ease, transform 100ms ease;
+      transition:
+        background-color 140ms ease,
+        transform 100ms ease;
     }
 
     .nav-launch-btn:hover {
@@ -620,7 +660,10 @@ const BLUEPRINT_PREVIEWS: BlueprintPreview[] = [
       align-items: center;
       justify-content: center;
       gap: 0.5rem;
-      transition: background-color 140ms ease, border-color 140ms ease, transform 100ms ease;
+      transition:
+        background-color 140ms ease,
+        border-color 140ms ease,
+        transform 100ms ease;
     }
 
     .cta-primary:active,
@@ -693,7 +736,9 @@ const BLUEPRINT_PREVIEWS: BlueprintPreview[] = [
       background: transparent;
       color: var(--bw-muted);
       cursor: pointer;
-      transition: background-color 140ms ease, color 140ms ease;
+      transition:
+        background-color 140ms ease,
+        color 140ms ease;
     }
 
     .tab-pill:hover {
@@ -966,7 +1011,9 @@ const BLUEPRINT_PREVIEWS: BlueprintPreview[] = [
       justify-content: space-between;
       gap: 0.75rem;
       text-align: start;
-      transition: background-color 140ms ease, border-color 140ms ease;
+      transition:
+        background-color 140ms ease,
+        border-color 140ms ease;
     }
 
     .blueprint-row:hover {

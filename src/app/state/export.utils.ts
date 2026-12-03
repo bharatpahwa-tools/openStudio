@@ -696,6 +696,10 @@ export function buildBrandedReportHtml(
     <footer class="report-footer">
       Generated with openStudio System Design Simulator · Developed by Bharat Pahwa
     </footer>
+
+    <footer class="report-footer">
+      Generated with openStudio System Design Simulator · Developed by Bharat Pahwa
+    </footer>
   </main>
 </body>
 </html>`;
