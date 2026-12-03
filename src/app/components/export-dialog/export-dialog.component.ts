@@ -264,7 +264,9 @@ import { StudioStore } from '../../state/studio.store';
       padding: 0;
       border: 1px solid var(--border-strong);
       border-radius: 24px;
-      background: var(--surface-panel);
+      background: color-mix(in oklab, var(--surface-panel) 88%, transparent);
+      backdrop-filter: blur(24px) saturate(180%);
+      -webkit-backdrop-filter: blur(24px) saturate(180%);
       color: var(--text-primary);
     }
 
@@ -273,7 +275,9 @@ import { StudioStore } from '../../state/studio.store';
     }
 
     .export-dialog::backdrop {
-      background: rgb(0 0 0 / 0.45);
+      background: rgb(0 0 0 / 0.34);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
       overflow: hidden;
       overscroll-behavior: contain;
     }
@@ -770,6 +774,7 @@ export class ExportDialogComponent implements OnDestroy {
         this.store.telemetry(),
         this.store.capacityEstimates(),
         this.store.costBreakdown(),
+        this.store.roundChecklist(),
       );
       printBrandedPdfReport(reportHtml);
     } catch (err) {
@@ -799,6 +804,7 @@ export class ExportDialogComponent implements OnDestroy {
       this.store.telemetry(),
       this.store.capacityEstimates(),
       this.store.costBreakdown(),
+      this.store.roundChecklist(),
     );
     this.triggerDownload(
       new Blob([html], { type: 'text/html;charset=utf-8' }),

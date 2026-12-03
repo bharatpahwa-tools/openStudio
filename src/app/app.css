@@ -1,8 +1,8 @@
 .studio-layout {
   display: grid;
   grid-template-rows: auto 1fr;
-  gap: 0.625rem;
-  padding: 0.625rem;
+  gap: 0.5rem;
+  padding: 0.5rem;
   block-size: 100dvh;
   min-block-size: 0;
   overflow: hidden;
@@ -15,18 +15,26 @@
 
 .studio-workspace {
   display: grid;
-  grid-template-columns: 248px minmax(0, 1fr) 276px;
-  gap: 0.625rem;
+  grid-template-columns: 246px minmax(0, 1fr) 304px;
+  gap: 0.5rem;
   min-block-size: 0;
   overflow: hidden;
 }
 
+.studio-workspace.round-open {
+  grid-template-columns: 246px minmax(0, 1fr) 322px;
+}
+
 .studio-workspace.left-collapsed {
-  grid-template-columns: minmax(0, 1fr) 276px;
+  grid-template-columns: minmax(0, 1fr) 304px;
+}
+
+.studio-workspace.left-collapsed.round-open {
+  grid-template-columns: minmax(0, 1fr) 322px;
 }
 
 .studio-workspace.right-collapsed {
-  grid-template-columns: 248px minmax(0, 1fr);
+  grid-template-columns: 246px minmax(0, 1fr);
 }
 
 .studio-workspace.left-collapsed.right-collapsed {
@@ -44,7 +52,9 @@
   .studio-workspace,
   .studio-workspace.left-collapsed,
   .studio-workspace.right-collapsed,
-  .studio-workspace.left-collapsed.right-collapsed {
+  .studio-workspace.left-collapsed.right-collapsed,
+  .studio-workspace.round-open,
+  .studio-workspace.left-collapsed.round-open {
     grid-template-columns: 1fr;
     overflow: visible;
   }

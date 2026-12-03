@@ -48,6 +48,20 @@ import { StudioStore } from '../../state/studio.store';
       </div>
 
       <div class="actions-group">
+        <button
+          type="button"
+          class="pill-btn pill-tonal round-toggle-btn"
+          [class.pill-primary]="store.roundModeOpen()"
+          [attr.aria-pressed]="store.roundModeOpen()"
+          (click)="store.toggleRoundMode()"
+        >
+          @if (store.roundModeOpen() || store.roundTimerRunning()) {
+            Round · {{ store.roundFormattedTime() }}
+          } @else {
+            Round
+          }
+        </button>
+
         <button type="button" class="pill-btn pill-tonal" (click)="store.toggleCapacityDrawer()">
           Capacity
         </button>
@@ -72,7 +86,7 @@ import { StudioStore } from '../../state/studio.store';
         />
 
         <button type="button" class="pill-btn pill-tonal" (click)="store.toggleExportDrawer()">
-          Export / Report
+          Export
         </button>
 
         <button type="button" class="pill-btn pill-tonal" (click)="store.autoLayoutCanvas()">
@@ -93,7 +107,27 @@ import { StudioStore } from '../../state/studio.store';
           [attr.aria-label]="store.theme() === 'light' ? 'Switch to dark mode' : 'Switch to light mode'"
           (click)="store.toggleTheme()"
         >
-          {{ store.theme() === 'light' ? '☾' : '☀' }}
+          @if (store.theme() === 'light') {
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path
+                d="M20.2 14.8A8.5 8.5 0 0 1 9.2 3.8a8.5 8.5 0 1 0 11 11Z"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          } @else {
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.8" />
+              <path
+                d="M12 3v2M12 19v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M3 12h2M19 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+              />
+            </svg>
+          }
         </button>
 
         <button
@@ -102,7 +136,15 @@ import { StudioStore } from '../../state/studio.store';
           aria-label="Collapse top header bar"
           (click)="store.toggleTopBar(false)"
         >
-          ▴
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path
+              d="m7 14 5-5 5 5"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
         </button>
       </div>
     </header>
@@ -113,18 +155,22 @@ import { StudioStore } from '../../state/studio.store';
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 0.625rem 1rem;
-      padding: 0.5rem 0.875rem;
-      background: var(--surface-panel);
-      border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-lg);
+      gap: 0.375rem 0.625rem;
+      padding: 0.375rem 0.6875rem;
+      background:
+        var(--glass-bg) padding-box,
+        var(--glass-rim) border-box;
+      backdrop-filter: blur(26px) saturate(195%);
+      -webkit-backdrop-filter: blur(26px) saturate(195%);
+      border: 1px solid transparent;
+      border-radius: 18px;
       z-index: 20;
     }
 
     .brand-group {
       display: flex;
       align-items: center;
-      gap: 0.625rem;
+      gap: 0.4375rem;
     }
 
     .brand-home-btn {
@@ -164,12 +210,18 @@ import { StudioStore } from '../../state/studio.store';
     }
 
     .open-badge {
-      font-size: 0.6875rem;
+      font-size: 0.65rem;
       font-weight: 600;
-      padding: 0.1875rem 0.5625rem;
+      padding: 0.15rem 0.5rem;
       border-radius: var(--radius-pill);
       background: var(--status-ok-bg);
       color: var(--status-ok);
+    }
+
+    @media (max-width: 1340px) {
+      .open-badge {
+        display: none;
+      }
     }
 
     .open-file-label {
@@ -179,10 +231,11 @@ import { StudioStore } from '../../state/studio.store';
 
     .scenario-select {
       font: inherit;
-      font-size: 0.78125rem;
+      font-size: 0.75rem;
       font-weight: 500;
-      padding: 0.3125rem 0.75rem;
-      min-block-size: 32px;
+      padding: 0.25rem 0.625rem;
+      min-block-size: 30px;
+      max-inline-size: 168px;
       border-radius: var(--radius-pill);
       border: 1px solid var(--border-subtle);
       background: var(--surface-elevated);
@@ -194,18 +247,19 @@ import { StudioStore } from '../../state/studio.store';
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 0.375rem;
+      gap: 0.3125rem;
     }
 
     .pill-btn {
       font: inherit;
-      font-size: 0.78125rem;
+      font-size: 0.75rem;
       font-weight: 550;
-      padding: 0.375rem 0.875rem;
-      min-block-size: 32px;
+      padding: 0.3125rem 0.6875rem;
+      min-block-size: 30px;
       border-radius: var(--radius-pill);
       border: 1px solid transparent;
       cursor: pointer;
+      white-space: nowrap;
       transition: background-color 140ms ease, transform 100ms ease;
     }
 

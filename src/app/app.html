@@ -9,13 +9,16 @@
     <main
       class="studio-workspace"
       [class.left-collapsed]="!store.leftPanelOpen()"
-      [class.right-collapsed]="!store.rightPanelOpen()"
+      [class.right-collapsed]="!store.rightPanelOpen() && !store.roundModeOpen()"
+      [class.round-open]="store.roundModeOpen()"
     >
       @if (store.leftPanelOpen()) {
         <app-node-palette />
       }
       <app-design-canvas />
-      @if (store.rightPanelOpen()) {
+      @if (store.roundModeOpen()) {
+        <app-round-drawer />
+      } @else if (store.rightPanelOpen()) {
         <app-node-inspector />
       }
     </main>

@@ -334,8 +334,28 @@ describe('StudioStore', () => {
       store.telemetry(),
       store.capacityEstimates(),
       store.costBreakdown(),
+      store.roundChecklist(),
     );
     expect(html).toContain('Architecture Decisions');
     expect(html).toContain('Redis seat locks with 300s TTL');
+    expect(html).toContain('Functional &amp; Non-Functional Requirements');
+  });
+
+  it('toggles System Design Round mode with FR/NFR checklists and timer presets', () => {
+    expect(store.roundModeOpen()).toBe(false);
+    store.toggleRoundMode(true);
+    expect(store.roundModeOpen()).toBe(true);
+
+    store.setRoundDuration(30);
+    expect(store.roundFormattedTime()).toBe('30:00');
+
+    const beforeTotal = store.roundReadiness().total;
+    store.addRoundItem('non-functional', 'Multi-AZ active-active failover < 5s');
+    expect(store.roundReadiness().total).toBe(beforeTotal + 1);
+
+    const added = store.roundChecklist().find((i) => i.text.includes('Multi-AZ'))!;
+    expect(added.checked).toBe(false);
+    store.toggleRoundItem(added.id);
+    expect(store.roundChecklist().find((i) => i.id === added.id)?.checked).toBe(true);
   });
 });

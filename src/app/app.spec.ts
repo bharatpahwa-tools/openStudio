@@ -210,4 +210,29 @@ describe('App', () => {
     expect(store.branding().logoDataUrl).toContain('data:image/svg+xml');
     expect(compiled.querySelector('.logo-thumb')).toBeTruthy();
   });
+
+  it('toggles the System Design Round simulator panel with FR/NFR checklists and timer', async () => {
+    const fixture = TestBed.createComponent(App);
+    const store = TestBed.inject(StudioStore);
+    store.launchSimulator();
+    await fixture.whenStable();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    expect(compiled.querySelector('app-round-drawer')).toBeNull();
+
+    const toggleBtn = compiled.querySelector('.round-toggle-btn') as HTMLButtonElement;
+    expect(toggleBtn).toBeTruthy();
+    toggleBtn.click();
+    fixture.detectChanges();
+
+    expect(store.roundModeOpen()).toBe(true);
+    expect(compiled.querySelector('app-round-drawer')).toBeTruthy();
+    expect(compiled.querySelector('app-round-drawer')?.textContent).toContain(
+      'Functional Requirements',
+    );
+    expect(compiled.querySelector('app-round-drawer')?.textContent).toContain(
+      'Non-Functional & SLOs',
+    );
+    expect(compiled.querySelector('app-round-drawer')?.textContent).toContain('45:00');
+  });
 });

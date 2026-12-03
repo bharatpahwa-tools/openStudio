@@ -440,7 +440,10 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
                     [attr.aria-label]="'Duplicate ' + node.label"
                     (click)="onDuplicateNode($event, node.id)"
                   >
-                    ❐
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <rect x="8" y="8" width="11" height="11" rx="2.5" stroke="currentColor" stroke-width="1.9" />
+                      <path d="M16 8V6.5A2.5 2.5 0 0 0 13.5 4H6.5A2.5 2.5 0 0 0 4 6.5v7A2.5 2.5 0 0 0 6.5 16H8" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
+                    </svg>
                   </button>
                   <button
                     type="button"
@@ -453,7 +456,15 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
                     "
                     (click)="onToggleFailure($event, node.id)"
                   >
-                    {{ node.isFailed ? '↺' : '⚡' }}
+                    @if (node.isFailed) {
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                        <path d="M4 12a8 8 0 1 0 2.4-5.7L4 8.5M4 4v4.5h4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                      </svg>
+                    } @else {
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                        <path d="M13.5 2.5 6 13h6l-1.5 8.5L18 11h-6l1.5-8.5Z" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" />
+                      </svg>
+                    }
                   </button>
                 </div>
 
@@ -562,7 +573,9 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
           [disabled]="!store.canUndo()"
           (click)="store.undo()"
         >
-          ↶
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
         </button>
         <button
           type="button"
@@ -572,7 +585,9 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
           [disabled]="!store.canRedo()"
           (click)="store.redo()"
         >
-          ↷
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="m15 14 5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
         </button>
         <span class="zoom-divider" aria-hidden="true"></span>
         <button
@@ -673,9 +688,11 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 0.5rem 1rem;
-      padding: 0.5rem 0.875rem;
-      background: var(--surface-panel);
+      gap: 0.375rem 0.625rem;
+      padding: 0.375rem 0.75rem;
+      background: color-mix(in oklab, var(--surface-panel) 78%, transparent);
+      backdrop-filter: blur(20px) saturate(180%);
+      -webkit-backdrop-filter: blur(20px) saturate(180%);
       border-bottom: 1px solid var(--border-subtle);
     }
 
@@ -683,7 +700,7 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 0.5rem;
+      gap: 0.375rem;
     }
 
     .flow-toggle-btn {
@@ -754,7 +771,7 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
     }
 
     .rps-slider-wrap input[type='range'] {
-      inline-size: 100px;
+      inline-size: 84px;
       accent-color: var(--accent);
       cursor: pointer;
     }
@@ -854,8 +871,12 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
       gap: 0.375rem;
       padding: 0.375rem 0.75rem;
       border-radius: var(--radius-pill);
-      background: var(--surface-panel);
-      border: 1px solid var(--border-strong);
+      background:
+        var(--glass-pill-bg) padding-box,
+        var(--glass-rim-strong) border-box;
+      backdrop-filter: blur(24px) saturate(195%);
+      -webkit-backdrop-filter: blur(24px) saturate(195%);
+      border: 1px solid transparent;
       color: var(--text-primary);
       cursor: pointer;
     }
@@ -1018,8 +1039,12 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
       gap: 0.375rem;
       padding: 0.1875rem 0.5625rem;
       border-radius: var(--radius-pill);
-      border: 1px solid var(--border-strong);
-      background: var(--surface-panel);
+      border: 1px solid transparent;
+      background:
+        var(--glass-pill-bg) padding-box,
+        var(--glass-rim-strong) border-box;
+      backdrop-filter: blur(20px) saturate(190%);
+      -webkit-backdrop-filter: blur(20px) saturate(190%);
       color: var(--text-primary);
       font: inherit;
       font-size: 0.71875rem;
@@ -1033,8 +1058,12 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
       block-size: 20px;
       padding: 0;
       border-radius: var(--radius-pill);
-      border: 1px solid var(--border-strong);
-      background: var(--surface-panel);
+      border: 1px solid transparent;
+      background:
+        var(--glass-pill-bg) padding-box,
+        var(--glass-rim-strong) border-box;
+      backdrop-filter: blur(20px) saturate(190%);
+      -webkit-backdrop-filter: blur(20px) saturate(190%);
       color: var(--text-primary);
       font: inherit;
       font-size: 0.78125rem;
@@ -1072,8 +1101,12 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
       padding: 0.3125rem;
       min-inline-size: 136px;
       border-radius: 14px;
-      border: 1px solid var(--border-strong);
-      background: var(--surface-panel);
+      border: 1px solid transparent;
+      background:
+        var(--glass-bg) padding-box,
+        var(--glass-rim-strong) border-box;
+      backdrop-filter: blur(26px) saturate(195%);
+      -webkit-backdrop-filter: blur(26px) saturate(195%);
       z-index: 30;
     }
 
@@ -1121,14 +1154,18 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
       inline-size: 276px;
       block-size: 116px;
       padding: 0.6875rem 0.875rem;
-      background: var(--surface-panel);
-      border: 1.5px solid rgb(9 9 11 / 0.24);
+      background:
+        var(--glass-node-bg) padding-box,
+        var(--glass-node-rim) border-box;
+      backdrop-filter: blur(18px) saturate(185%);
+      -webkit-backdrop-filter: blur(18px) saturate(185%);
+      border: 1.5px solid transparent;
       border-radius: 18px;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
       z-index: 5;
-      transition: border-color 140ms ease, transform 140ms ease;
+      transition: transform 140ms ease, background 140ms ease;
 
       @starting-style {
         opacity: 0;
@@ -1137,51 +1174,74 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
     }
 
     .arch-node:hover {
-      border-color: rgb(9 9 11 / 0.65);
+      background:
+        var(--glass-node-bg) padding-box,
+        linear-gradient(145deg, var(--text-primary), var(--border-strong), var(--text-primary)) border-box;
     }
 
     .arch-node.selected {
-      border: 2.25px solid var(--accent);
+      border-width: 2.25px;
+      background:
+        var(--glass-node-bg) padding-box,
+        linear-gradient(var(--accent), var(--accent)) border-box;
     }
 
     .canvas-shell.dark-canvas .arch-node {
-      background: #16161c;
-      border: 1.5px solid rgb(255 255 255 / 0.48);
+      background:
+        var(--glass-node-bg) padding-box,
+        var(--glass-node-rim) border-box;
+      backdrop-filter: blur(20px) saturate(185%);
+      -webkit-backdrop-filter: blur(20px) saturate(185%);
+      border: 1.5px solid transparent;
     }
 
     .canvas-shell.dark-canvas .arch-node:hover {
-      border-color: rgb(255 255 255 / 0.85);
+      background:
+        var(--glass-node-bg) padding-box,
+        linear-gradient(145deg, rgb(255 255 255 / 0.92), rgb(255 255 255 / 0.4), rgb(255 255 255 / 0.85)) border-box;
     }
 
     .canvas-shell.dark-canvas .arch-node.selected {
-      border: 2.25px solid #ffffff;
+      border-width: 2.25px;
+      background:
+        var(--glass-node-bg) padding-box,
+        linear-gradient(#ffffff, #ffffff) border-box;
     }
 
     .arch-node.status-elevated {
-      border-color: var(--edge-heavy);
+      background:
+        var(--glass-node-bg) padding-box,
+        linear-gradient(var(--edge-heavy), var(--edge-heavy)) border-box;
     }
 
     .arch-node.status-overloaded {
-      border: 2px solid var(--edge-congested);
+      border-width: 2px;
+      background:
+        var(--glass-node-bg) padding-box,
+        linear-gradient(var(--edge-congested), var(--edge-congested)) border-box;
       @media (prefers-reduced-motion: no-preference) {
         animation: overload-pulse 1.8s ease-in-out infinite;
       }
     }
 
     .arch-node.status-offline {
-      border-style: dashed;
-      border-color: var(--edge-congested);
+      background: var(--surface-panel);
+      border: 1.5px dashed var(--edge-congested);
       opacity: 0.72;
     }
 
     .arch-node.snap-target {
-      border: 2px solid var(--accent);
-      background: var(--accent-tonal);
+      border-width: 2px;
+      background:
+        var(--accent-tonal) padding-box,
+        linear-gradient(var(--accent), var(--accent)) border-box;
     }
 
     .arch-node.dragging {
       z-index: 15;
-      border-color: var(--accent);
+      background:
+        var(--glass-node-bg) padding-box,
+        linear-gradient(var(--accent), var(--accent)) border-box;
     }
 
     /* Port Dots */
@@ -1474,10 +1534,12 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
       inset-inline-start: 0.875rem;
       padding: 0.3125rem;
       border-radius: 14px;
-      border: 1px solid var(--border-strong);
-      background: color-mix(in oklab, var(--surface-panel) 90%, transparent);
-      backdrop-filter: blur(10px);
-      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid transparent;
+      background:
+        var(--glass-pill-bg) padding-box,
+        var(--glass-rim-strong) border-box;
+      backdrop-filter: blur(22px) saturate(190%);
+      -webkit-backdrop-filter: blur(22px) saturate(190%);
       cursor: pointer;
       z-index: 25;
     }
@@ -1499,8 +1561,12 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
       display: inline-flex;
       align-items: center;
       border-radius: var(--radius-pill);
-      background: var(--surface-panel);
-      border: 1px solid var(--border-strong);
+      background:
+        var(--glass-pill-bg) padding-box,
+        var(--glass-rim-strong) border-box;
+      backdrop-filter: blur(26px) saturate(195%);
+      -webkit-backdrop-filter: blur(26px) saturate(195%);
+      border: 1px solid transparent;
       overflow: hidden;
       z-index: 25;
     }

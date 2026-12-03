@@ -6,6 +6,7 @@ import {
   PALETTE_CATALOG,
   PortSide,
   ProjectBranding,
+  RoundChecklistItem,
   SystemTelemetrySummary,
   resolveCloudServicePreset,
 } from '../models/architecture.models';
@@ -366,6 +367,7 @@ export function buildBrandedReportHtml(
   telemetry: SystemTelemetrySummary,
   capacity: CapacityEstimates,
   costBreakdown?: InfraCostBreakdown,
+  roundChecklist?: RoundChecklistItem[],
 ): string {
   const title = escapeXml(branding.projectTitle.trim() || 'System Architecture Report');
   const company = escapeXml(branding.companyName.trim() || 'Open System Design Studio');
@@ -398,6 +400,25 @@ export function buildBrandedReportHtml(
     ? `<section class="card">
         <h2>Architecture Decisions &amp; Trade-offs (ADR)</h2>
         <p class="summary-text" style="margin-top:0;white-space:pre-line;">${escapeXml(adrText)}</p>
+      </section>`
+    : '';
+
+  const checklistRows =
+    roundChecklist && roundChecklist.length > 0
+      ? roundChecklist
+          .map(
+            (item) =>
+              `<tr><td><strong>${item.type === 'functional' ? 'Functional' : 'Non-Functional / SLO'}</strong></td><td>${escapeXml(item.text)}</td><td>${item.checked ? 'Verified' : 'Pending'}</td></tr>`,
+          )
+          .join('\n')
+      : '';
+  const checklistSectionHtml = checklistRows
+    ? `<section class="card">
+        <h2>Functional &amp; Non-Functional Requirements (${roundChecklist!.filter((i) => i.checked).length}/${roundChecklist!.length} Verified)</h2>
+        <table>
+          <thead><tr><th>Category</th><th>Requirement / SLO</th><th>Status</th></tr></thead>
+          <tbody>${checklistRows}</tbody>
+        </table>
       </section>`
     : '';
 
@@ -706,6 +727,7 @@ export function buildBrandedReportHtml(
       </table>
     </section>
 
+    ${checklistSectionHtml}
     ${adrSectionHtml}
 
     <footer class="report-footer">

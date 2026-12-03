@@ -327,10 +327,14 @@ import { ServiceIconComponent } from '../service-icon/service-icon.component';
       flex-direction: column;
       flex: 1;
       min-block-size: 0;
-      gap: 0.875rem;
-      padding: 0.875rem;
-      background: var(--surface-panel);
-      border: 1px solid var(--border-subtle);
+      gap: 0.6875rem;
+      padding: 0.75rem;
+      background:
+        var(--glass-bg) padding-box,
+        var(--glass-rim) border-box;
+      backdrop-filter: blur(24px) saturate(190%);
+      -webkit-backdrop-filter: blur(24px) saturate(190%);
+      border: 1px solid transparent;
       border-radius: var(--radius-lg);
       overflow-y: auto;
       overscroll-behavior: contain;

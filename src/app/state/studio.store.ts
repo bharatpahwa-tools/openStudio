@@ -17,6 +17,8 @@ import {
   PaletteItem,
   PortSide,
   ProjectBranding,
+  RoundChecklistItem,
+  RoundRequirementType,
   SampleScenarioId,
   SavedProjectFile,
   resolveCloudServicePreset,
@@ -96,6 +98,35 @@ export class StudioStore {
   readonly topBarOpen = signal<boolean>(true);
   readonly telemetryBarOpen = signal<boolean>(true);
 
+  // Toggleable System Design Round Simulator state (Zero AI)
+  readonly roundModeOpen = signal<boolean>(false);
+  readonly roundDurationMinutes = signal<30 | 45 | 60>(45);
+  readonly roundRemainingSeconds = signal<number>(45 * 60);
+  readonly roundTimerRunning = signal<boolean>(false);
+  readonly roundActivePhase = signal<number>(0);
+  readonly roundChecklist = signal<RoundChecklistItem[]>(
+    this.buildScenarioChecklist('ticket-booking'),
+  );
+  private roundTimerHandle: ReturnType<typeof setInterval> | null = null;
+
+  readonly roundFormattedTime = computed(() => {
+    const total = Math.max(0, this.roundRemainingSeconds());
+    const mins = Math.floor(total / 60);
+    const secs = total % 60;
+    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  });
+
+  readonly roundReadiness = computed(() => {
+    const items = this.roundChecklist();
+    const checked = items.filter((i) => i.checked).length;
+    const total = items.length;
+    return {
+      checked,
+      total,
+      pct: total > 0 ? Math.round((checked / total) * 100) : 0,
+    };
+  });
+
   readonly isCanvasMaximized = computed(
     () =>
       !this.leftPanelOpen() &&
@@ -157,6 +188,7 @@ export class StudioStore {
         targetRps: this.targetRps(),
         branding: this.branding(),
         costConfig: this.costConfig(),
+        roundChecklist: this.roundChecklist(),
         nodes: this.nodes(),
         edges: this.edges(),
       };
@@ -181,6 +213,7 @@ export class StudioStore {
       targetRps: this.targetRps(),
       branding: this.branding(),
       costConfig: this.costConfig(),
+      roundChecklist: this.roundChecklist(),
       nodes: this.nodes(),
       edges: this.edges(),
     };
@@ -203,6 +236,9 @@ export class StudioStore {
       }
       if (parsed.costConfig) {
         this.costConfig.update((curr) => ({ ...curr, ...parsed.costConfig }));
+      }
+      if (Array.isArray(parsed.roundChecklist) && parsed.roundChecklist.length > 0) {
+        this.roundChecklist.set(parsed.roundChecklist);
       }
       this.selectedNodeId.set(parsed.nodes[0]?.id ?? null);
       this.selectedEdgeId.set(null);
@@ -228,6 +264,7 @@ export class StudioStore {
       targetRps: this.targetRps(),
       branding: brandingCopy,
       costConfig: this.costConfig(),
+      roundChecklist: this.roundChecklist(),
       nodes: this.nodes(),
       edges: this.edges(),
     };
@@ -328,6 +365,9 @@ export class StudioStore {
       if (parsed.costConfig) {
         this.costConfig.update((curr) => ({ ...curr, ...parsed.costConfig }));
       }
+      if (Array.isArray(parsed.roundChecklist) && parsed.roundChecklist.length > 0) {
+        this.roundChecklist.set(parsed.roundChecklist);
+      }
     } catch {
       // Ignore malformed stored state
     }
@@ -356,6 +396,94 @@ export class StudioStore {
 
   toggleTopBar(open?: boolean): void {
     this.topBarOpen.update((v) => (open !== undefined ? open : !v));
+  }
+
+  toggleRoundMode(open?: boolean): void {
+    const next = open !== undefined ? open : !this.roundModeOpen();
+    this.roundModeOpen.set(next);
+    this.announce(
+      next
+        ? 'Opened System Design Round simulator with timer and FR/NFR checklist.'
+        : 'Closed System Design Round panel.',
+    );
+  }
+
+  setRoundDuration(mins: 30 | 45 | 60): void {
+    this.pauseRoundTimer();
+    this.roundDurationMinutes.set(mins);
+    this.roundRemainingSeconds.set(mins * 60);
+    this.announce(`Set interview round timer to ${mins} minutes.`);
+  }
+
+  toggleRoundTimer(): void {
+    if (this.roundTimerRunning()) {
+      this.pauseRoundTimer();
+      this.announce('Paused round countdown timer.');
+      return;
+    }
+    if (this.roundRemainingSeconds() <= 0) {
+      this.roundRemainingSeconds.set(this.roundDurationMinutes() * 60);
+    }
+    this.roundTimerRunning.set(true);
+    if (typeof setInterval !== 'undefined') {
+      this.roundTimerHandle = setInterval(() => {
+        const next = this.roundRemainingSeconds() - 1;
+        if (next <= 0) {
+          this.roundRemainingSeconds.set(0);
+          this.pauseRoundTimer();
+          this.announce('Round timer finished.');
+        } else {
+          this.roundRemainingSeconds.set(next);
+        }
+      }, 1000);
+    }
+    this.announce('Started system design round countdown.');
+  }
+
+  resetRoundTimer(): void {
+    this.pauseRoundTimer();
+    this.roundRemainingSeconds.set(this.roundDurationMinutes() * 60);
+    this.announce('Reset round countdown timer.');
+  }
+
+  private pauseRoundTimer(): void {
+    this.roundTimerRunning.set(false);
+    if (this.roundTimerHandle !== null) {
+      clearInterval(this.roundTimerHandle);
+      this.roundTimerHandle = null;
+    }
+  }
+
+  setRoundPhase(index: number): void {
+    this.roundActivePhase.set(Math.max(0, Math.min(5, index)));
+  }
+
+  toggleRoundItem(id: string): void {
+    this.roundChecklist.update((list) =>
+      list.map((item) => (item.id === id ? { ...item, checked: !item.checked } : item)),
+    );
+  }
+
+  addRoundItem(type: RoundRequirementType, rawText: string): void {
+    const text = rawText.trim();
+    if (!text) return;
+    const item: RoundChecklistItem = {
+      id: this.generateId('req'),
+      type,
+      text,
+      checked: false,
+    };
+    this.roundChecklist.update((list) => [...list, item]);
+    this.announce(`Added ${type} requirement: ${text}.`);
+  }
+
+  removeRoundItem(id: string): void {
+    this.roundChecklist.update((list) => list.filter((i) => i.id !== id));
+  }
+
+  resetRoundChecklistForScenario(): void {
+    this.roundChecklist.set(this.buildScenarioChecklist(this.activeScenario()));
+    this.roundActivePhase.set(0);
   }
 
   toggleTelemetryBar(open?: boolean): void {
@@ -798,6 +926,8 @@ export class StudioStore {
     const edges = this.buildScenarioEdges(scenario);
     this.nodes.set(nodes);
     this.edges.set(edges);
+    this.roundChecklist.set(this.buildScenarioChecklist(scenario));
+    this.roundActivePhase.set(0);
     this.selectedNodeId.set(nodes[2]?.id ?? nodes[0]?.id ?? null);
     this.selectedEdgeId.set(null);
 
@@ -2605,6 +2735,69 @@ export class StudioStore {
   private generateId(prefix: string): string {
     this.nextIdCounter += 1;
     return `${prefix}-${this.nextIdCounter}`;
+  }
+
+  private buildScenarioChecklist(scenario: SampleScenarioId): RoundChecklistItem[] {
+    if (scenario === 'url-shortener') {
+      return [
+        { id: 'req-1', type: 'functional', text: 'Create short alias from long URL with custom expiry', checked: true },
+        { id: 'req-2', type: 'functional', text: 'Redirect 302 lookup in single fast path', checked: true },
+        { id: 'req-3', type: 'functional', text: 'Track lightweight click analytics asynchronously', checked: false },
+        { id: 'req-4', type: 'non-functional', text: 'Sub-25ms P95 redirect latency at 14,000+ RPS', checked: false },
+        { id: 'req-5', type: 'non-functional', text: '99.99% read availability & Redis cache hit >= 85%', checked: false },
+        { id: 'req-6', type: 'non-functional', text: 'Zero single points of failure across API & DB', checked: false },
+      ];
+    }
+    if (scenario === 'realtime-chat') {
+      return [
+        { id: 'req-1', type: 'functional', text: '1:1 and group real-time message delivery over WSS', checked: true },
+        { id: 'req-2', type: 'functional', text: 'Online/offline user presence & typing heartbeat', checked: true },
+        { id: 'req-3', type: 'functional', text: 'Persist ordered chat history per channel', checked: false },
+        { id: 'req-4', type: 'non-functional', text: 'End-to-end fan-out P95 < 100ms under spike load', checked: false },
+        { id: 'req-5', type: 'non-functional', text: 'No dropped messages during single gateway failover', checked: false },
+        { id: 'req-6', type: 'non-functional', text: 'Horizontal partition scaling by channel_id', checked: false },
+      ];
+    }
+    if (scenario === 'video-streaming') {
+      return [
+        { id: 'req-1', type: 'functional', text: 'Creator multipart upload & multi-bitrate HLS transcode', checked: true },
+        { id: 'req-2', type: 'functional', text: 'Adaptive streaming playback with DRM manifest lookup', checked: true },
+        { id: 'req-3', type: 'functional', text: 'Title/channel search index & QoE telemetry tracking', checked: false },
+        { id: 'req-4', type: 'non-functional', text: 'Edge CDN offloads >= 80% of playback bandwidth', checked: false },
+        { id: 'req-5', type: 'non-functional', text: 'Asynchronous queue isolation between ingest & transcode', checked: false },
+        { id: 'req-6', type: 'non-functional', text: 'Durable multi-region media object storage (S3)', checked: false },
+      ];
+    }
+    if (scenario === 'ecommerce-platform') {
+      return [
+        { id: 'req-1', type: 'functional', text: 'Faceted catalog browsing & SKU search filtering', checked: true },
+        { id: 'req-2', type: 'functional', text: 'Shopping cart + idempotent two-phase checkout', checked: true },
+        { id: 'req-3', type: 'functional', text: 'Async fulfillment, billing & receipt alerts via Kafka', checked: false },
+        { id: 'req-4', type: 'non-functional', text: 'Bot/rate-limit protection during sneaker flash drops', checked: false },
+        { id: 'req-5', type: 'non-functional', text: 'Strong ACID order ledger with zero overselling', checked: false },
+        { id: 'req-6', type: 'non-functional', text: 'Multi-AZ resilience & clear FinOps TCO budget', checked: false },
+      ];
+    }
+    if (scenario === 'event-observability') {
+      return [
+        { id: 'req-1', type: 'functional', text: 'Ingest high-cardinality OTLP traces, metrics & logs', checked: true },
+        { id: 'req-2', type: 'functional', text: 'Real-time threshold alerting to PagerDuty / Slack', checked: true },
+        { id: 'req-3', type: 'functional', text: 'Sub-second hot search + 365-day cold Parquet archive', checked: false },
+        { id: 'req-4', type: 'non-functional', text: 'Sustain 22,000+ RPS ingestion burst with 0% drop', checked: false },
+        { id: 'req-5', type: 'non-functional', text: 'Tenant sampling/quota protection against noisy orgs', checked: false },
+        { id: 'req-6', type: 'non-functional', text: 'Buffered Kafka shock absorber for storage backpressure', checked: false },
+      ];
+    }
+
+    // Default: Ticket Booking
+    return [
+      { id: 'req-1', type: 'functional', text: 'Browse events & interactive venue seat availability', checked: true },
+      { id: 'req-2', type: 'functional', text: 'Acquire 5-min TTL Redis seat hold to block double-booking', checked: true },
+      { id: 'req-3', type: 'functional', text: 'Confirm ACID payment & trigger async ticket PDF/email', checked: false },
+      { id: 'req-4', type: 'non-functional', text: 'Handle 18,000 RPS Flash Sale spike with < 1% errors', checked: false },
+      { id: 'req-5', type: 'non-functional', text: 'Zero SPOF failover across stateless app servers & DB', checked: false },
+      { id: 'req-6', type: 'non-functional', text: 'P95 checkout latency < 100ms under Peak traffic', checked: false },
+    ];
   }
 
   private announce(message: string): void {

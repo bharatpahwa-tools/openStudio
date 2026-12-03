@@ -260,12 +260,22 @@ export interface ProjectBranding {
   logoDataUrl: string | null;
 }
 
+export type RoundRequirementType = 'functional' | 'non-functional';
+
+export interface RoundChecklistItem {
+  id: string;
+  type: RoundRequirementType;
+  text: string;
+  checked: boolean;
+}
+
 export interface SavedProjectFile {
   version: 1;
   savedAt: string;
   targetRps: number;
   branding: ProjectBranding;
   costConfig?: InfraCostConfig;
+  roundChecklist?: RoundChecklistItem[];
   nodes: ArchNode[];
   edges: ArchEdge[];
 }

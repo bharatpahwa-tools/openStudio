@@ -92,10 +92,14 @@ const CATEGORIES: PaletteCategory[] = [
       flex-direction: column;
       flex: 1;
       min-block-size: 0;
-      gap: 0.625rem;
-      padding: 0.875rem;
-      background: var(--surface-panel);
-      border: 1px solid var(--border-subtle);
+      gap: 0.5rem;
+      padding: 0.6875rem;
+      background:
+        var(--glass-bg) padding-box,
+        var(--glass-rim) border-box;
+      backdrop-filter: blur(24px) saturate(190%);
+      -webkit-backdrop-filter: blur(24px) saturate(190%);
+      border: 1px solid transparent;
       border-radius: var(--radius-lg);
       overflow: hidden;
     }

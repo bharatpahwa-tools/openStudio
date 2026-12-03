@@ -7,6 +7,7 @@ import { ExportDialogComponent } from './components/export-dialog/export-dialog.
 import { LandingPageComponent } from './components/landing-page/landing-page.component';
 import { NodeInspectorComponent } from './components/node-inspector/node-inspector.component';
 import { NodePaletteComponent } from './components/node-palette/node-palette.component';
+import { RoundDrawerComponent } from './components/round-drawer/round-drawer.component';
 import { SnapshotsDrawerComponent } from './components/snapshots-drawer/snapshots-drawer.component';
 import { TopBarComponent } from './components/top-bar/top-bar.component';
 import { StudioStore } from './state/studio.store';
@@ -20,6 +21,7 @@ import { StudioStore } from './state/studio.store';
     NodePaletteComponent,
     DesignCanvasComponent,
     NodeInspectorComponent,
+    RoundDrawerComponent,
     EvaluationDialogComponent,
     CapacityDrawerComponent,
     CostDrawerComponent,
