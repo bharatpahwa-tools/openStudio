@@ -1,0 +1,144 @@
+:root {
+  color-scheme: light;
+
+  --font-display:
+    'Plus Jakarta Sans',
+    'Inter',
+    -apple-system,
+    BlinkMacSystemFont,
+    'SF Pro Display',
+    sans-serif;
+  --font-sans:
+    'Inter',
+    -apple-system,
+    BlinkMacSystemFont,
+    'SF Pro Text',
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+
+  /* Modern Minimalist Alabaster & Slate Light Palette */
+  --surface-app: #f7f7f8;
+  --surface-panel: #ffffff;
+  --surface-elevated: #f2f3f5;
+  --surface-hover: #e7e9ed;
+  --surface-canvas: #fafafa;
+  --canvas-dot: #d5d8de;
+
+  --border-subtle: rgb(15 23 42 / 0.08);
+  --border-strong: rgb(15 23 42 / 0.16);
+
+  --text-primary: #111318;
+  --text-secondary: #434753;
+  --text-muted: #6c7280;
+
+  /* Crisp Modern Oceanic Cobalt & Teal (zero purple) */
+  --accent: #0066ff;
+  --accent-hover: #0052cc;
+  --accent-tonal: #eaf2ff;
+  --accent-on-tonal: #0052cc;
+  --teal-accent: #0d9488;
+  --teal-tonal: #e6f7f5;
+
+  --status-ok: #15803d;
+  --status-ok-bg: #e7f6ec;
+  --status-warn: #b45309;
+  --status-warn-bg: #fef5e7;
+  --status-err: #c81e1e;
+  --status-err-bg: #fdeaea;
+
+  --edge-idle: #9ca3af;
+  --edge-flowing: #0066ff;
+  --edge-heavy: #d97706;
+  --edge-congested: #dc2626;
+
+  --radius-sm: 12px;
+  --radius-md: 18px;
+  --radius-lg: 24px;
+  --radius-pill: 9999px;
+
+  scrollbar-color: #c7cbd4 #f7f7f8;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  /* True Obsidian Charcoal Dark Palette (zero blue/purple cast) */
+  --surface-app: #0c0c0e;
+  --surface-panel: #151518;
+  --surface-elevated: #1f1f24;
+  --surface-hover: #2a2a30;
+  --surface-canvas: #101013;
+  --canvas-dot: #292930;
+
+  --border-subtle: rgb(255 255 255 / 0.09);
+  --border-strong: rgb(255 255 255 / 0.18);
+
+  --text-primary: #f5f5f7;
+  --text-secondary: #c9cbd4;
+  --text-muted: #8c909c;
+
+  --accent: #3b82f6;
+  --accent-hover: #60a5fa;
+  --accent-tonal: rgb(59 130 246 / 0.18);
+  --accent-on-tonal: #93c5fd;
+  --teal-accent: #2dd4bf;
+  --teal-tonal: rgb(45 212 191 / 0.14);
+
+  --status-ok: #34d399;
+  --status-ok-bg: rgb(52 211 153 / 0.16);
+  --status-warn: #fbbf24;
+  --status-warn-bg: rgb(251 191 36 / 0.15);
+  --status-err: #f87171;
+  --status-err-bg: rgb(248 113 113 / 0.16);
+
+  --edge-idle: #52555e;
+  --edge-flowing: #3b82f6;
+  --edge-heavy: #f59e0b;
+  --edge-congested: #ef4444;
+
+  scrollbar-color: #34343b #0c0c0e;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  block-size: 100%;
+  font-family: var(--font-sans);
+  line-height: 1.5;
+  color: var(--text-primary);
+  background: var(--surface-app);
+  -webkit-font-smoothing: antialiased;
+}
+
+:where(button, input, select, textarea, a):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  inline-size: 1px !important;
+  block-size: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+@media (forced-colors: active) {
+  :root {
+    --border-subtle: CanvasText;
+    --border-strong: CanvasText;
+  }
+}

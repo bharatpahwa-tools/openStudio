@@ -1,0 +1,33 @@
+@if (store.activeView() === 'landing') {
+  <app-landing-page />
+} @else {
+  <div class="studio-layout" [class.header-collapsed]="!store.topBarOpen()">
+    @if (store.topBarOpen()) {
+      <app-top-bar />
+    }
+
+    <main
+      class="studio-workspace"
+      [class.left-collapsed]="!store.leftPanelOpen()"
+      [class.right-collapsed]="!store.rightPanelOpen()"
+    >
+      @if (store.leftPanelOpen()) {
+        <app-node-palette />
+      }
+      <app-design-canvas />
+      @if (store.rightPanelOpen()) {
+        <app-node-inspector />
+      }
+    </main>
+
+    <app-evaluation-dialog />
+    <app-capacity-drawer />
+    <app-cost-drawer />
+    <app-snapshots-drawer />
+    <app-export-dialog />
+
+    <div class="visually-hidden" aria-live="polite" aria-atomic="true">
+      {{ store.liveAnnouncement() }}
+    </div>
+  </div>
+}

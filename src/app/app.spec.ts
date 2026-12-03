@@ -1,0 +1,192 @@
+import { TestBed } from '@angular/core/testing';
+import { App } from './app';
+import { StudioStore } from './state/studio.store';
+
+describe('App', () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    await TestBed.configureTestingModule({
+      imports: [App],
+    }).compileComponents();
+  });
+
+  it('renders the openStudio landing website with attribution and launches the simulator', async () => {
+    const fixture = TestBed.createComponent(App);
+    const store = TestBed.inject(StudioStore);
+    await fixture.whenStable();
+    const compiled = fixture.nativeElement as HTMLElement;
+
+    expect(store.activeView()).toBe('landing');
+    expect(compiled.querySelector('app-landing-page')).toBeTruthy();
+    expect(compiled.textContent).toContain('openStudio');
+    expect(compiled.textContent).toContain('Developed by Bharat Pahwa');
+
+    const launchBtn = compiled.querySelector('.hero-cta-row .cta-primary') as HTMLButtonElement;
+    launchBtn.click();
+    fixture.detectChanges();
+
+    expect(store.activeView()).toBe('studio');
+    expect(compiled.querySelector('app-design-canvas')).toBeTruthy();
+  });
+
+  it('renders nodes with 4 port dots each and no Connect or AI controls', async () => {
+    const fixture = TestBed.createComponent(App);
+    const store = TestBed.inject(StudioStore);
+    store.launchSimulator();
+    await fixture.whenStable();
+    const compiled = fixture.nativeElement as HTMLElement;
+
+    const nodes = compiled.querySelectorAll('.arch-node');
+    const ports = compiled.querySelectorAll('.port-dot');
+    expect(nodes.length).toBe(store.nodes().length);
+    expect(ports.length).toBe(store.nodes().length * 4);
+    expect(compiled.querySelector('.connect-btn')).toBeNull();
+    expect(compiled.querySelector('.ai-helper-card')).toBeNull();
+    expect(compiled.querySelector('.mode-form')).toBeNull();
+    expect(compiled.querySelector('.strict-pill')).toBeNull();
+  });
+
+  it('returns to the openStudio landing website from the top bar brand button', async () => {
+    const fixture = TestBed.createComponent(App);
+    const store = TestBed.inject(StudioStore);
+    store.launchSimulator();
+    await fixture.whenStable();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    const homeBtn = compiled.querySelector('.brand-home-btn') as HTMLButtonElement;
+    expect(homeBtn).toBeTruthy();
+    homeBtn.click();
+    fixture.detectChanges();
+
+    expect(store.activeView()).toBe('landing');
+    expect(compiled.querySelector('app-landing-page')).toBeTruthy();
+  });
+
+  it('opens the local mock evaluation dialog', async () => {
+    const fixture = TestBed.createComponent(App);
+    const store = TestBed.inject(StudioStore);
+    store.launchSimulator();
+    await fixture.whenStable();
+
+    store.evaluateLocally();
+    fixture.detectChanges();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    expect(compiled.querySelector('.eval-dialog')?.textContent).toContain('Architecture Feedback');
+  });
+
+  it('supports zooming in, zooming out, and resetting canvas zoom', async () => {
+    const fixture = TestBed.createComponent(App);
+    const store = TestBed.inject(StudioStore);
+    store.launchSimulator();
+    await fixture.whenStable();
+    const compiled = fixture.nativeElement as HTMLElement;
+
+    const zoomInBtn = compiled.querySelector('button[aria-label="Zoom in"]') as HTMLButtonElement;
+    const zoomOutBtn = compiled.querySelector('button[aria-label="Zoom out"]') as HTMLButtonElement;
+    const resetBtn = compiled.querySelector('.zoom-readout') as HTMLButtonElement;
+
+    expect(resetBtn.textContent?.trim()).toBe('100%');
+
+    zoomInBtn.click();
+    fixture.detectChanges();
+    expect(resetBtn.textContent?.trim()).toBe('115%');
+
+    zoomOutBtn.click();
+    zoomOutBtn.click();
+    fixture.detectChanges();
+    expect(resetBtn.textContent?.trim()).toBe('85%');
+
+    resetBtn.click();
+    fixture.detectChanges();
+    expect(resetBtn.textContent?.trim()).toBe('100%');
+  });
+
+  it('collapses and restores sidebars, top bar, telemetry bar, and full canvas mode', async () => {
+    const fixture = TestBed.createComponent(App);
+    const store = TestBed.inject(StudioStore);
+    store.launchSimulator();
+    await fixture.whenStable();
+    const compiled = fixture.nativeElement as HTMLElement;
+
+    expect(compiled.querySelector('app-node-palette')).toBeTruthy();
+    expect(compiled.querySelector('app-node-inspector')).toBeTruthy();
+    expect(compiled.querySelector('app-top-bar')).toBeTruthy();
+
+    const fullCanvasBtn = compiled.querySelector('.maximize-btn') as HTMLButtonElement;
+    fullCanvasBtn.click();
+    fixture.detectChanges();
+
+    expect(store.isCanvasMaximized()).toBe(true);
+    expect(compiled.querySelector('app-node-palette')).toBeNull();
+    expect(compiled.querySelector('app-node-inspector')).toBeNull();
+    expect(compiled.querySelector('app-top-bar')).toBeNull();
+    expect(compiled.querySelector('.telemetry-bar')).toBeNull();
+
+    // Restore via floating pills or Full Canvas toggle
+    fullCanvasBtn.click();
+    fixture.detectChanges();
+    expect(store.isCanvasMaximized()).toBe(false);
+    expect(compiled.querySelector('app-node-palette')).toBeTruthy();
+    expect(compiled.querySelector('app-node-inspector')).toBeTruthy();
+    expect(compiled.querySelector('app-top-bar')).toBeTruthy();
+  });
+
+  it('opens the animated Export & Share dialog with watermark and costing controls', async () => {
+    const fixture = TestBed.createComponent(App);
+    const store = TestBed.inject(StudioStore);
+    store.launchSimulator();
+    await fixture.whenStable();
+
+    store.toggleExportDrawer(true);
+    fixture.detectChanges();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    expect(compiled.querySelector('.export-dialog')?.textContent).toContain('Export & Brand Report');
+    expect(compiled.querySelector('#export-watermark-input')).toBeTruthy();
+    expect(compiled.querySelector('#export-include-cost')).toBeTruthy();
+  });
+
+  it('opens the Infrastructure Cost Calculator dialog', async () => {
+    const fixture = TestBed.createComponent(App);
+    const store = TestBed.inject(StudioStore);
+    store.launchSimulator();
+    await fixture.whenStable();
+
+    store.toggleCostDrawer(true);
+    fixture.detectChanges();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    expect(compiled.querySelector('.cost-dialog')?.textContent).toContain(
+      'Infrastructure Cost Calculator',
+    );
+  });
+
+  it('uploads a company logo file and updates branding preview', async () => {
+    const fixture = TestBed.createComponent(App);
+    const store = TestBed.inject(StudioStore);
+    store.launchSimulator();
+    await fixture.whenStable();
+
+    store.toggleExportDrawer(true);
+    fixture.detectChanges();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    const input = compiled.querySelector('#company-logo-input') as HTMLInputElement;
+    const svgFile = new File(
+      ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"></svg>'],
+      'logo.svg',
+      { type: 'image/svg+xml' },
+    );
+
+    Object.defineProperty(input, 'files', { value: [svgFile], configurable: true });
+    input.dispatchEvent(new Event('change'));
+
+    // Wait for async FileReader
+    await new Promise((r) => setTimeout(r, 50));
+    fixture.detectChanges();
+
+    expect(store.branding().logoDataUrl).toContain('data:image/svg+xml');
+    expect(compiled.querySelector('.logo-thumb')).toBeTruthy();
+  });
+});

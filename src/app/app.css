@@ -1,0 +1,51 @@
+.studio-layout {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  gap: 0.625rem;
+  padding: 0.625rem;
+  block-size: 100dvh;
+  min-block-size: 0;
+  overflow: hidden;
+  background: var(--surface-app);
+}
+
+.studio-layout.header-collapsed {
+  grid-template-rows: 1fr;
+}
+
+.studio-workspace {
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr) 276px;
+  gap: 0.625rem;
+  min-block-size: 0;
+  overflow: hidden;
+}
+
+.studio-workspace.left-collapsed {
+  grid-template-columns: minmax(0, 1fr) 276px;
+}
+
+.studio-workspace.right-collapsed {
+  grid-template-columns: 248px minmax(0, 1fr);
+}
+
+.studio-workspace.left-collapsed.right-collapsed {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (max-width: 960px) {
+  .studio-layout,
+  .studio-layout.header-collapsed {
+    block-size: auto;
+    min-block-size: 100dvh;
+    overflow: visible;
+  }
+
+  .studio-workspace,
+  .studio-workspace.left-collapsed,
+  .studio-workspace.right-collapsed,
+  .studio-workspace.left-collapsed.right-collapsed {
+    grid-template-columns: 1fr;
+    overflow: visible;
+  }
+}

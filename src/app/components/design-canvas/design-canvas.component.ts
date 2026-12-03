@@ -1,0 +1,1835 @@
+import {
+  Component,
+  ElementRef,
+  HostListener,
+  computed,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
+import {
+  ArchEdge,
+  ArchNode,
+  EdgeTelemetry,
+  LoadProfile,
+  NodeKind,
+  NodeTelemetry,
+  PortSide,
+} from '../../models/architecture.models';
+import { StudioStore } from '../../state/studio.store';
+
+interface NodeDragSession {
+  nodeId: string;
+  pointerId: number;
+  offsetX: number;
+  offsetY: number;
+  handleEl: HTMLElement;
+}
+
+interface WireDraft {
+  sourceId: string;
+  sourcePort: PortSide;
+  pointerId: number;
+  startX: number;
+  startY: number;
+  currentX: number;
+  currentY: number;
+  snappedTargetId: string | null;
+  snappedTargetPort: PortSide | null;
+  hasMoved: boolean;
+}
+
+interface RenderedEdge {
+  edge: ArchEdge;
+  path: string;
+  offsetPath: string;
+  labelX: number;
+  labelY: number;
+  telemetry: EdgeTelemetry;
+  packetDurationSec: number;
+}
+
+const NODE_WIDTH = 276;
+const NODE_HEIGHT = 104;
+const STAGE_WIDTH = 1760;
+const STAGE_HEIGHT = 900;
+const MIN_ZOOM = 0.4;
+const MAX_ZOOM = 2.0;
+const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
+
+@Component({
+  selector: 'app-design-canvas',
+  standalone: true,
+  template: `
+    <section class="canvas-shell" aria-label="Architecture design and load testing canvas">
+      <!-- Floating Single-Row Telemetry & Load Pill -->
+      @if (store.telemetryBarOpen()) {
+        <div class="telemetry-bar">
+          <div class="sim-controls">
+            <button
+              type="button"
+              class="flow-toggle-btn"
+              [class.running]="store.isSimulationRunning()"
+              (click)="store.toggleSimulation()"
+            >
+              @if (store.isSimulationRunning()) {
+                <span class="pulse-dot" aria-hidden="true"></span>
+                <span>Pause</span>
+              } @else {
+                <span>Play</span>
+              }
+            </button>
+
+            <div class="load-profiles" role="group" aria-label="Traffic load profiles">
+              @for (p of loadProfiles; track p.id) {
+                <button
+                  type="button"
+                  class="profile-chip"
+                  [class.active]="store.loadProfile() === p.id"
+                  (click)="store.setLoadProfile(p.id)"
+                >
+                  {{ p.label }}
+                </button>
+              }
+            </div>
+
+            <div class="rps-slider-wrap">
+              <label for="rps-slider" class="slider-label">
+                <strong>{{ store.targetRps().toLocaleString() }}</strong> req/s
+              </label>
+              <input
+                id="rps-slider"
+                type="range"
+                min="500"
+                max="35000"
+                step="500"
+                [value]="store.targetRps()"
+                (input)="onRpsSliderInput($event)"
+              />
+            </div>
+          </div>
+
+          <div class="metrics-strip" aria-label="Simulated system metrics">
+            <div class="metric-pill">
+              <span class="m-label">Served</span>
+              <span class="m-val">{{ formatCompactRps(store.telemetry().deliveredRps) }}</span>
+            </div>
+            <div class="metric-pill">
+              <span class="m-label">P95</span>
+              <span class="m-val">{{ store.telemetry().p95LatencyMs }}ms</span>
+            </div>
+            <div
+              class="metric-pill"
+              [class.warn]="store.telemetry().errorRatePct > 0 && store.telemetry().errorRatePct <= 5"
+              [class.danger]="store.telemetry().errorRatePct > 5"
+            >
+              <span class="m-label">Err</span>
+              <span class="m-val">{{ store.telemetry().errorRatePct }}%</span>
+            </div>
+            <button
+              type="button"
+              class="bar-collapse-btn"
+              aria-label="Collapse telemetry bar"
+              (click)="store.toggleTelemetryBar(false)"
+            >
+              ▴
+            </button>
+          </div>
+        </div>
+      }
+
+      <!-- Floating Restore Pills when Sidebars or Bars are Collapsed -->
+      @if (!store.leftPanelOpen()) {
+        <div class="dock-overlay dock-top-left" [class.below-bar]="store.telemetryBarOpen()">
+          <button
+            type="button"
+            class="dock-pill"
+            aria-label="Expand components panel"
+            (click)="store.toggleLeftPanel(true)"
+          >
+            Components ›
+          </button>
+        </div>
+      }
+
+      @if (!store.topBarOpen() || !store.telemetryBarOpen() || !store.rightPanelOpen()) {
+        <div class="dock-overlay dock-top-right" [class.below-bar]="store.telemetryBarOpen()">
+          @if (!store.topBarOpen()) {
+            <button
+              type="button"
+              class="dock-pill"
+              aria-label="Expand top header bar"
+              (click)="store.toggleTopBar(true)"
+            >
+              Header ▾
+            </button>
+          }
+          @if (!store.telemetryBarOpen()) {
+            <button
+              type="button"
+              class="dock-pill"
+              aria-label="Expand telemetry bar"
+              (click)="store.toggleTelemetryBar(true)"
+            >
+              Telemetry ▾
+            </button>
+          }
+          @if (!store.rightPanelOpen()) {
+            <button
+              type="button"
+              class="dock-pill"
+              aria-label="Expand inspector panel"
+              (click)="store.toggleRightPanel(true)"
+            >
+              ‹ Inspector
+              @if (store.selectedNode(); as sel) {
+                <span class="dock-subtag">{{ sel.label }}</span>
+              }
+            </button>
+          }
+        </div>
+      }
+
+      <!-- Interactive Canvas Surface -->
+      <div
+        #canvasSurface
+        class="canvas-surface"
+        [class.wiring-active]="!!wireDraft()"
+        (click)="onCanvasClick($event)"
+        (wheel)="onCanvasWheel($event)"
+        (pointermove)="onSurfacePointerMove($event)"
+        (pointerup)="onSurfacePointerUp($event)"
+        (dragover)="onCanvasDragOver($event)"
+        (drop)="onCanvasDrop($event)"
+      >
+        <div
+          class="canvas-zoom-bounds"
+          [style.inline-size.px]="STAGE_WIDTH * zoom()"
+          [style.block-size.px]="STAGE_HEIGHT * zoom()"
+        >
+          <div
+            class="canvas-stage"
+            [style.inline-size.px]="STAGE_WIDTH"
+            [style.block-size.px]="STAGE_HEIGHT"
+            [style.transform]="'scale(' + zoom() + ')'"
+          >
+            <svg class="edges-layer" aria-hidden="true">
+              <defs>
+                <marker
+                  id="arrow-flowing"
+                  viewBox="0 0 10 10"
+                  refX="8.5"
+                  refY="5"
+                  markerWidth="5.5"
+                  markerHeight="5.5"
+                  orient="auto-start-reverse"
+                >
+                  <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--edge-flowing)" />
+                </marker>
+                <marker
+                  id="arrow-heavy"
+                  viewBox="0 0 10 10"
+                  refX="8.5"
+                  refY="5"
+                  markerWidth="5.5"
+                  markerHeight="5.5"
+                  orient="auto-start-reverse"
+                >
+                  <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--edge-heavy)" />
+                </marker>
+                <marker
+                  id="arrow-congested"
+                  viewBox="0 0 10 10"
+                  refX="8.5"
+                  refY="5"
+                  markerWidth="5.5"
+                  markerHeight="5.5"
+                  orient="auto-start-reverse"
+                >
+                  <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--edge-congested)" />
+                </marker>
+                <marker
+                  id="arrow-idle"
+                  viewBox="0 0 10 10"
+                  refX="8.5"
+                  refY="5"
+                  markerWidth="5.5"
+                  markerHeight="5.5"
+                  orient="auto-start-reverse"
+                >
+                  <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--edge-idle)" />
+                </marker>
+              </defs>
+
+              @for (item of renderedEdges(); track item.edge.id) {
+                <g class="edge-group">
+                  <path
+                    [attr.d]="item.path"
+                    class="edge-hit"
+                    (click)="onEdgeClick($event, item.edge.id)"
+                  />
+                  <path
+                    [attr.d]="item.path"
+                    class="edge-base"
+                    [class.selected]="store.selectedEdgeId() === item.edge.id"
+                    [class.status-flowing]="item.telemetry.status === 'flowing'"
+                    [class.status-heavy]="item.telemetry.status === 'heavy'"
+                    [class.status-congested]="
+                      item.telemetry.status === 'congested' || item.telemetry.status === 'broken'
+                    "
+                    [class.protocol-async]="
+                      item.edge.protocol === 'async-queue' || item.edge.protocol === 'replication'
+                    "
+                    [attr.marker-end]="getMarkerUrl(item.telemetry.status)"
+                  />
+
+                  @if (
+                    store.isSimulationRunning() &&
+                    item.telemetry.rps > 0 &&
+                    item.telemetry.status !== 'broken'
+                  ) {
+                    <path
+                      [attr.d]="item.path"
+                      class="edge-flow-overlay"
+                      [class.status-heavy]="item.telemetry.status === 'heavy'"
+                      [class.status-congested]="item.telemetry.status === 'congested'"
+                      [style.animation-duration.s]="item.packetDurationSec"
+                    />
+                    <circle
+                      r="3.25"
+                      class="traffic-packet"
+                      [class.heavy]="item.telemetry.status === 'heavy'"
+                      [class.congested]="item.telemetry.status === 'congested'"
+                      [style.offset-path]="item.offsetPath"
+                      [style.animation-duration.s]="item.packetDurationSec"
+                    />
+                  }
+                </g>
+              }
+
+              @if (previewWirePath(); as previewPath) {
+                <path [attr.d]="previewPath" class="edge-preview" />
+              }
+            </svg>
+
+            <!-- Edge Pills -->
+            @for (item of renderedEdges(); track item.edge.id) {
+              <button
+                type="button"
+                class="edge-label-pill"
+                [class.selected]="store.selectedEdgeId() === item.edge.id"
+                [class.congested]="
+                  item.telemetry.status === 'congested' || item.telemetry.status === 'broken'
+                "
+                [style.left.px]="item.labelX"
+                [style.top.px]="item.labelY"
+                (click)="onEdgeClick($event, item.edge.id)"
+              >
+                <span>{{ item.edge.label || 'Edge' }}</span>
+                @if (item.telemetry.status === 'broken') {
+                  <span class="edge-rps broken">DOWN</span>
+                } @else if (item.telemetry.rps > 0) {
+                  <span class="edge-rps">{{ formatCompactRps(item.telemetry.rps) }}</span>
+                }
+              </button>
+            }
+
+            <!-- Minimal Rounded Nodes -->
+            @for (node of store.nodes(); track node.id) {
+              @let metric = getNodeMetric(node.id);
+              <article
+                class="arch-node"
+                [class.selected]="store.selectedNodeId() === node.id"
+                [class.dragging]="draggingNodeId() === node.id"
+                [class.status-elevated]="metric.status === 'elevated'"
+                [class.status-overloaded]="metric.status === 'overloaded'"
+                [class.status-offline]="metric.status === 'offline'"
+                [class.snap-target]="wireDraft()?.snappedTargetId === node.id"
+                [style.left.px]="node.x"
+                [style.top.px]="node.y"
+                (click)="onNodeClick($event, node)"
+              >
+                @for (port of portSides; track port) {
+                  <button
+                    type="button"
+                    class="port-dot"
+                    [class]="'port-dot port-' + port"
+                    [class.active-source]="
+                      wireDraft()?.sourceId === node.id && wireDraft()?.sourcePort === port
+                    "
+                    [class.snap-port]="
+                      wireDraft()?.snappedTargetId === node.id &&
+                      wireDraft()?.snappedTargetPort === port
+                    "
+                    [attr.aria-label]="
+                      'Connect from ' + node.label + ' ' + port + ' port dot'
+                    "
+                    (pointerdown)="onPortPointerDown($event, node, port)"
+                    (click)="onPortClick($event, node, port)"
+                  ></button>
+                }
+
+                <div class="node-top">
+                  <button
+                    type="button"
+                    class="node-drag-handle"
+                    [attr.aria-label]="
+                      node.label + ' drag handle. Drag to move or use arrow keys.'
+                    "
+                    (pointerdown)="onNodePointerDown($event, node)"
+                    (pointermove)="onNodePointerMove($event)"
+                    (lostpointercapture)="onNodeLostCapture()"
+                    (keydown)="onHandleKeyDown($event, node)"
+                  >
+                    <span
+                      class="kind-badge"
+                      [style.--node-accent]="store.getPaletteMeta(node.kind).accentColor"
+                      aria-hidden="true"
+                    >
+                      {{ store.getPaletteMeta(node.kind).shortTag }}
+                    </span>
+                    <span class="node-title">{{ node.label }}</span>
+                  </button>
+
+                  <span class="replica-pill">{{ node.replicas }}x</span>
+                  <button
+                    type="button"
+                    class="chaos-dot-btn"
+                    [class.failed]="node.isFailed"
+                    [attr.aria-label]="
+                      node.isFailed
+                        ? 'Restore ' + node.label
+                        : 'Simulate failure on ' + node.label
+                    "
+                    (click)="onToggleFailure($event, node.id)"
+                  >
+                    {{ node.isFailed ? '↺' : '⚡' }}
+                  </button>
+                </div>
+
+                @if (node.isFailed) {
+                  <div class="offline-pill">OFFLINE</div>
+                } @else {
+                  <div class="node-metrics">
+                    <div class="telemetry-row">
+                      <span class="rps-text">
+                        {{ formatCompactRps(metric.incomingRps) }} / {{ formatCompactRps(metric.maxCapacityRps) }}
+                      </span>
+                      <span class="util-text" [class]="'util-' + metric.status">
+                        {{ metric.utilizationPct }}%
+                      </span>
+                    </div>
+                    <div class="load-bar-track" aria-hidden="true">
+                      <div
+                        class="load-bar-fill"
+                        [class]="'fill-' + metric.status"
+                        [style.width.%]="Math.min(100, metric.utilizationPct)"
+                      ></div>
+                    </div>
+                  </div>
+                }
+              </article>
+            }
+
+            @if (store.nodes().length === 0) {
+              <div class="empty-canvas-state">
+                <h2>Canvas Ready</h2>
+                <p>
+                  Add components from the left panel and drag between port dots to connect.
+                </p>
+              </div>
+            }
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom-Right Floating Zoom & Full Canvas Pill -->
+      <div class="zoom-controls" role="group" aria-label="Canvas zoom controls">
+        <button
+          type="button"
+          class="zoom-btn"
+          aria-label="Zoom out"
+          [disabled]="zoom() <= MIN_ZOOM"
+          (click)="adjustZoom(-0.15)"
+        >
+          −
+        </button>
+        <button
+          type="button"
+          class="zoom-readout"
+          aria-label="Reset zoom to 100%"
+          (click)="resetZoom()"
+        >
+          {{ Math.round(zoom() * 100) }}%
+        </button>
+        <button
+          type="button"
+          class="zoom-btn"
+          aria-label="Zoom in"
+          [disabled]="zoom() >= MAX_ZOOM"
+          (click)="adjustZoom(0.15)"
+        >
+          +
+        </button>
+        <span class="zoom-divider" aria-hidden="true"></span>
+        <button
+          type="button"
+          class="zoom-fit-btn"
+          aria-label="Fit architecture to view"
+          (click)="fitToView()"
+        >
+          Fit
+        </button>
+        <span class="zoom-divider" aria-hidden="true"></span>
+        <button
+          type="button"
+          class="zoom-fit-btn maximize-btn"
+          [class.active]="store.isCanvasMaximized()"
+          [attr.aria-label]="
+            store.isCanvasMaximized() ? 'Restore all panels' : 'Maximize canvas'
+          "
+          (click)="store.toggleMaximizeCanvas()"
+        >
+          {{ store.isCanvasMaximized() ? 'Restore UI' : 'Full Canvas' }}
+        </button>
+      </div>
+    </section>
+  `,
+  styles: `
+    :host {
+      display: flex;
+      flex-direction: column;
+      min-inline-size: 0;
+      min-block-size: 0;
+      block-size: 100%;
+    }
+
+    .canvas-shell {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      block-size: 100%;
+      min-inline-size: 0;
+      min-block-size: 0;
+      background: var(--surface-canvas);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+    }
+
+    @media (max-width: 960px) {
+      :host {
+        block-size: auto;
+      }
+
+      .canvas-shell {
+        block-size: 72dvh;
+        min-block-size: 420px;
+      }
+    }
+
+    .telemetry-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem 1rem;
+      padding: 0.5rem 0.875rem;
+      background: var(--surface-panel);
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .sim-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .flow-toggle-btn {
+      font: inherit;
+      font-size: 0.75rem;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.375rem;
+      padding: 0.3125rem 0.75rem;
+      border-radius: var(--radius-pill);
+      border: none;
+      background: var(--surface-elevated);
+      color: var(--text-primary);
+      cursor: pointer;
+    }
+
+    .flow-toggle-btn.running {
+      background: var(--status-ok-bg);
+      color: var(--status-ok);
+    }
+
+    .pulse-dot {
+      inline-size: 6px;
+      block-size: 6px;
+      border-radius: var(--radius-pill);
+      background: var(--status-ok);
+      @media (prefers-reduced-motion: no-preference) {
+        animation: soft-pulse 1.8s ease-in-out infinite;
+      }
+    }
+
+    .load-profiles {
+      display: inline-flex;
+      gap: 0.1875rem;
+      padding: 0.1875rem;
+      border-radius: var(--radius-pill);
+      background: var(--surface-elevated);
+    }
+
+    .profile-chip {
+      font: inherit;
+      font-size: 0.72rem;
+      font-weight: 500;
+      padding: 0.25rem 0.625rem;
+      border-radius: var(--radius-pill);
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      cursor: pointer;
+    }
+
+    .profile-chip.active {
+      background: var(--surface-panel);
+      color: var(--accent-on-tonal);
+      font-weight: 600;
+      border: 1px solid var(--border-subtle);
+    }
+
+    .rps-slider-wrap {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-size: 0.75rem;
+      color: var(--text-secondary);
+      font-variant-numeric: tabular-nums;
+      padding-inline-start: 0.25rem;
+    }
+
+    .rps-slider-wrap input[type='range'] {
+      inline-size: 100px;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    .metrics-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.375rem;
+    }
+
+    .metric-pill {
+      display: flex;
+      align-items: baseline;
+      gap: 0.3125rem;
+      padding: 0.25rem 0.625rem;
+      border-radius: var(--radius-pill);
+      background: var(--surface-elevated);
+      font-size: 0.75rem;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .m-label {
+      color: var(--text-muted);
+      font-size: 0.6875rem;
+    }
+
+    .m-val {
+      font-weight: 650;
+      color: var(--text-primary);
+    }
+
+    .metric-pill.warn {
+      background: var(--status-warn-bg);
+    }
+
+    .metric-pill.warn .m-val {
+      color: var(--status-warn);
+    }
+
+    .metric-pill.danger {
+      background: var(--status-err-bg);
+    }
+
+    .metric-pill.danger .m-val {
+      color: var(--status-err);
+    }
+
+    .bar-collapse-btn {
+      font: inherit;
+      font-size: 0.78125rem;
+      inline-size: 28px;
+      block-size: 28px;
+      display: grid;
+      place-items: center;
+      border-radius: var(--radius-pill);
+      border: none;
+      background: var(--surface-elevated);
+      color: var(--text-secondary);
+      cursor: pointer;
+    }
+
+    .bar-collapse-btn:hover {
+      background: var(--surface-hover);
+      color: var(--text-primary);
+    }
+
+    .dock-overlay {
+      position: absolute;
+      inset-block-start: 0.75rem;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.375rem;
+      z-index: 24;
+      pointer-events: none;
+    }
+
+    .dock-overlay.below-bar {
+      inset-block-start: 3.75rem;
+    }
+
+    .dock-top-left {
+      inset-inline-start: 0.75rem;
+    }
+
+    .dock-top-right {
+      inset-inline-end: 0.75rem;
+    }
+
+    .dock-pill {
+      pointer-events: auto;
+      font: inherit;
+      font-size: 0.75rem;
+      font-weight: 550;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.375rem;
+      padding: 0.375rem 0.75rem;
+      border-radius: var(--radius-pill);
+      background: var(--surface-panel);
+      border: 1px solid var(--border-strong);
+      color: var(--text-primary);
+      cursor: pointer;
+    }
+
+    .dock-pill:hover {
+      background: var(--surface-elevated);
+      color: var(--accent-on-tonal);
+    }
+
+    .dock-subtag {
+      font-size: 0.6875rem;
+      color: var(--accent-on-tonal);
+      max-inline-size: 100px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .canvas-surface {
+      position: relative;
+      flex: 1;
+      min-block-size: 0;
+      overflow: auto;
+      background-color: var(--surface-canvas);
+    }
+
+    .canvas-surface.wiring-active {
+      cursor: crosshair;
+    }
+
+    .canvas-zoom-bounds {
+      position: relative;
+      flex-shrink: 0;
+    }
+
+    .canvas-stage {
+      position: relative;
+      transform-origin: 0 0;
+      background-color: var(--surface-canvas);
+      background-image: radial-gradient(var(--canvas-dot) 1.2px, transparent 1.2px);
+      background-size: 24px 24px;
+    }
+
+    .edges-layer {
+      position: absolute;
+      inset: 0;
+      inline-size: 100%;
+      block-size: 100%;
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    .edge-hit {
+      fill: none;
+      stroke: transparent;
+      stroke-width: 22;
+      pointer-events: stroke;
+      cursor: pointer;
+    }
+
+    .edge-base {
+      fill: none;
+      stroke: var(--edge-idle);
+      stroke-width: 2.25;
+      transition: stroke 150ms ease, stroke-width 150ms ease;
+    }
+
+    .edge-base.protocol-async {
+      stroke-dasharray: 6 5;
+    }
+
+    .edge-base.status-flowing {
+      stroke: color-mix(in oklab, var(--edge-flowing) 80%, transparent);
+    }
+
+    .edge-base.status-heavy {
+      stroke: color-mix(in oklab, var(--edge-heavy) 85%, transparent);
+    }
+
+    .edge-base.status-congested {
+      stroke: color-mix(in oklab, var(--edge-congested) 90%, transparent);
+      stroke-dasharray: 5 4;
+    }
+
+    .edge-base.selected {
+      stroke: var(--accent);
+      stroke-width: 3;
+    }
+
+    .edge-flow-overlay {
+      fill: none;
+      stroke: var(--edge-flowing);
+      stroke-width: 2;
+      stroke-dasharray: 4 14;
+      opacity: 0.85;
+      @media (prefers-reduced-motion: no-preference) {
+        animation: dash-flow 1.3s linear infinite;
+      }
+    }
+
+    .edge-flow-overlay.status-heavy {
+      stroke: var(--edge-heavy);
+    }
+
+    .edge-flow-overlay.status-congested {
+      stroke: var(--edge-congested);
+    }
+
+    .traffic-packet {
+      fill: var(--edge-flowing);
+      offset-rotate: 0deg;
+      opacity: 0;
+      @media (prefers-reduced-motion: no-preference) {
+        opacity: 1;
+        animation: packet-travel 1.7s linear infinite;
+      }
+    }
+
+    .traffic-packet.heavy {
+      fill: var(--edge-heavy);
+    }
+
+    .traffic-packet.congested {
+      fill: var(--edge-congested);
+    }
+
+    .edge-preview {
+      fill: none;
+      stroke: var(--accent);
+      stroke-width: 2.25;
+      stroke-dasharray: 6 4;
+    }
+
+    .edge-label-pill {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      display: inline-flex;
+      align-items: center;
+      gap: 0.375rem;
+      padding: 0.1875rem 0.5625rem;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--border-strong);
+      background: var(--surface-panel);
+      color: var(--text-primary);
+      font: inherit;
+      font-size: 0.71875rem;
+      font-weight: 550;
+      cursor: pointer;
+      white-space: nowrap;
+      z-index: 6;
+    }
+
+    .edge-label-pill:hover,
+    .edge-label-pill.selected {
+      border-color: var(--accent);
+      color: var(--text-primary);
+    }
+
+    .edge-label-pill.congested {
+      border-color: var(--edge-congested);
+    }
+
+    .edge-rps {
+      font-size: 0.65rem;
+      font-weight: 650;
+      font-variant-numeric: tabular-nums;
+      color: var(--accent-on-tonal);
+    }
+
+    .edge-rps.broken {
+      color: var(--status-err);
+    }
+
+    .arch-node {
+      position: absolute;
+      inline-size: 276px;
+      block-size: 104px;
+      padding: 0.75rem 0.875rem;
+      background: var(--surface-panel);
+      border: 1px solid var(--border-subtle);
+      border-radius: 18px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      z-index: 5;
+      transition: border-color 140ms ease, transform 140ms ease;
+
+      @starting-style {
+        opacity: 0;
+        transform: scale(0.94);
+      }
+    }
+
+    .arch-node:hover {
+      border-color: var(--border-strong);
+    }
+
+    .arch-node.selected {
+      border: 2px solid var(--accent);
+    }
+
+    .arch-node.status-elevated {
+      border-color: var(--edge-heavy);
+    }
+
+    .arch-node.status-overloaded {
+      border: 2px solid var(--edge-congested);
+      @media (prefers-reduced-motion: no-preference) {
+        animation: overload-pulse 1.8s ease-in-out infinite;
+      }
+    }
+
+    .arch-node.status-offline {
+      border-style: dashed;
+      border-color: var(--edge-congested);
+      opacity: 0.72;
+    }
+
+    .arch-node.snap-target {
+      border: 2px solid var(--accent);
+      background: var(--accent-tonal);
+    }
+
+    .arch-node.dragging {
+      z-index: 15;
+      border-color: var(--accent);
+    }
+
+    /* Port Dots */
+    .port-dot {
+      position: absolute;
+      inline-size: 11px;
+      block-size: 11px;
+      padding: 0;
+      border-radius: var(--radius-pill);
+      border: 2px solid var(--accent);
+      background: var(--surface-panel);
+      cursor: crosshair;
+      z-index: 8;
+      opacity: 0.35;
+      transition: transform 120ms ease, opacity 120ms ease, background-color 120ms ease;
+    }
+
+    .port-dot::after {
+      content: '';
+      position: absolute;
+      inset: -7px;
+      border-radius: var(--radius-pill);
+    }
+
+    .arch-node:hover .port-dot,
+    .arch-node.selected .port-dot,
+    .canvas-surface.wiring-active .port-dot,
+    .port-dot:focus-visible {
+      opacity: 1;
+    }
+
+    .port-dot:hover,
+    .port-dot.active-source,
+    .port-dot.snap-port {
+      background: var(--accent);
+      transform: scale(1.25);
+    }
+
+    .port-top {
+      inset-block-start: -6px;
+      inset-inline-start: 50%;
+      margin-inline-start: -5.5px;
+    }
+
+    .port-right {
+      inset-inline-end: -6px;
+      inset-block-start: 50%;
+      margin-block-start: -5.5px;
+    }
+
+    .port-bottom {
+      inset-block-end: -6px;
+      inset-inline-start: 50%;
+      margin-inline-start: -5.5px;
+    }
+
+    .port-left {
+      inset-inline-start: -6px;
+      inset-block-start: 50%;
+      margin-block-start: -5.5px;
+    }
+
+    .node-top {
+      display: flex;
+      align-items: center;
+      gap: 0.375rem;
+    }
+
+    .node-drag-handle {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      flex: 1;
+      min-inline-size: 0;
+      padding: 0;
+      background: transparent;
+      border: none;
+      font: inherit;
+      text-align: left;
+      color: var(--text-primary);
+      cursor: grab;
+      touch-action: none;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+
+    .node-drag-handle:active {
+      cursor: grabbing;
+    }
+
+    .kind-badge {
+      font-size: 0.625rem;
+      font-weight: 700;
+      color: #ffffff;
+      background: var(--node-accent);
+      padding: 0.1875rem 0.4375rem;
+      border-radius: 8px;
+      flex-shrink: 0;
+    }
+
+    .node-title {
+      font-size: 0.8125rem;
+      font-weight: 600;
+      line-height: 1.25;
+      white-space: normal;
+      word-break: break-word;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      line-clamp: 2;
+      overflow: hidden;
+    }
+
+    .replica-pill {
+      font-size: 0.6875rem;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-secondary);
+      background: var(--surface-elevated);
+      border-radius: var(--radius-pill);
+      padding: 0.125rem 0.4375rem;
+      flex-shrink: 0;
+    }
+
+    .chaos-dot-btn {
+      inline-size: 22px;
+      block-size: 22px;
+      display: grid;
+      place-items: center;
+      border-radius: var(--radius-pill);
+      border: none;
+      background: var(--surface-elevated);
+      color: var(--text-muted);
+      font-size: 0.6875rem;
+      padding: 0;
+      cursor: pointer;
+      opacity: 0.55;
+      transition: opacity 120ms ease, background-color 120ms ease;
+    }
+
+    .arch-node:hover .chaos-dot-btn,
+    .chaos-dot-btn:focus-visible,
+    .chaos-dot-btn.failed {
+      opacity: 1;
+    }
+
+    .chaos-dot-btn:hover {
+      background: var(--status-warn-bg);
+      color: var(--status-warn);
+    }
+
+    .chaos-dot-btn.failed {
+      background: var(--status-err-bg);
+      color: var(--status-err);
+    }
+
+    .node-metrics {
+      display: flex;
+      flex-direction: column;
+      gap: 0.3125rem;
+    }
+
+    .telemetry-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.6875rem;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .rps-text {
+      color: var(--text-secondary);
+      font-weight: 500;
+    }
+
+    .util-text {
+      font-weight: 650;
+    }
+
+    .util-healthy {
+      color: var(--status-ok);
+    }
+
+    .util-elevated {
+      color: var(--status-warn);
+    }
+
+    .util-overloaded {
+      color: var(--status-err);
+    }
+
+    .load-bar-track {
+      block-size: 5px;
+      border-radius: var(--radius-pill);
+      background: var(--surface-elevated);
+      overflow: hidden;
+    }
+
+    .load-bar-fill {
+      block-size: 100%;
+      border-radius: var(--radius-pill);
+      transition: width 220ms ease, background-color 220ms ease;
+    }
+
+    .fill-healthy {
+      background: var(--accent);
+    }
+
+    .fill-elevated {
+      background: var(--edge-heavy);
+    }
+
+    .fill-overloaded {
+      background: var(--edge-congested);
+    }
+
+    .offline-pill {
+      padding: 0.25rem 0.5rem;
+      border-radius: var(--radius-pill);
+      background: var(--status-err-bg);
+      color: var(--status-err);
+      font-size: 0.65rem;
+      font-weight: 650;
+      text-align: center;
+      letter-spacing: 0.04em;
+    }
+
+    .zoom-controls {
+      position: absolute;
+      inset-block-end: 0.875rem;
+      inset-inline-end: 0.875rem;
+      display: inline-flex;
+      align-items: center;
+      border-radius: var(--radius-pill);
+      background: var(--surface-panel);
+      border: 1px solid var(--border-strong);
+      overflow: hidden;
+      z-index: 25;
+    }
+
+    .zoom-btn,
+    .zoom-readout,
+    .zoom-fit-btn {
+      font: inherit;
+      font-size: 0.75rem;
+      font-weight: 550;
+      background: transparent;
+      border: none;
+      color: var(--text-primary);
+      padding: 0.4375rem 0.6875rem;
+      min-block-size: 32px;
+      cursor: pointer;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .zoom-btn:hover:not(:disabled),
+    .zoom-readout:hover,
+    .zoom-fit-btn:hover {
+      background: var(--surface-elevated);
+      color: var(--accent-on-tonal);
+    }
+
+    .zoom-btn:disabled {
+      opacity: 0.35;
+      cursor: not-allowed;
+    }
+
+    .zoom-divider {
+      inline-size: 1px;
+      block-size: 16px;
+      background: var(--border-subtle);
+    }
+
+    .maximize-btn.active {
+      color: var(--accent-on-tonal);
+      background: var(--accent-tonal);
+    }
+
+    .empty-canvas-state {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-content: center;
+      text-align: center;
+      padding: 2rem;
+      pointer-events: none;
+    }
+
+    .empty-canvas-state h2 {
+      margin: 0 0 0.375rem;
+      font-size: 1.05rem;
+      color: var(--text-primary);
+    }
+
+    .empty-canvas-state p {
+      margin: 0;
+      font-size: 0.85rem;
+      color: var(--text-muted);
+      max-inline-size: 36ch;
+    }
+
+    @keyframes dash-flow {
+      from {
+        stroke-dashoffset: 36;
+      }
+      to {
+        stroke-dashoffset: 0;
+      }
+    }
+
+    @keyframes packet-travel {
+      0% {
+        offset-distance: 0%;
+      }
+      100% {
+        offset-distance: 100%;
+      }
+    }
+
+    @keyframes soft-pulse {
+      0%,
+      100% {
+        opacity: 1;
+        transform: scale(1);
+      }
+      50% {
+        opacity: 0.45;
+        transform: scale(0.85);
+      }
+    }
+
+    @keyframes overload-pulse {
+      0%,
+      100% {
+        opacity: 1;
+      }
+      50% {
+        opacity: 0.72;
+      }
+    }
+  `,
+})
+export class DesignCanvasComponent {
+  protected readonly store = inject(StudioStore);
+  protected readonly Math = Math;
+  protected readonly STAGE_WIDTH = STAGE_WIDTH;
+  protected readonly STAGE_HEIGHT = STAGE_HEIGHT;
+  protected readonly MIN_ZOOM = MIN_ZOOM;
+  protected readonly MAX_ZOOM = MAX_ZOOM;
+  protected readonly portSides = PORT_SIDES;
+  private readonly canvasSurface = viewChild<ElementRef<HTMLElement>>('canvasSurface');
+
+  protected readonly loadProfiles: { id: LoadProfile; label: string }[] = [
+    { id: 'normal', label: 'Normal' },
+    { id: 'peak', label: 'Peak' },
+    { id: 'flash-sale', label: 'Spike' },
+  ];
+
+  private nodeDragSession: NodeDragSession | null = null;
+  protected readonly draggingNodeId = signal<string | null>(null);
+  protected readonly wireDraft = signal<WireDraft | null>(null);
+  protected readonly zoom = signal<number>(1);
+
+  protected readonly renderedEdges = computed<RenderedEdge[]>(() => {
+    const nodeMap = new Map(this.store.nodes().map((n) => [n.id, n]));
+    const edgeMetrics = this.store.telemetry().edgeMetrics;
+    const result: RenderedEdge[] = [];
+
+    for (const edge of this.store.edges()) {
+      const source = nodeMap.get(edge.sourceId);
+      const target = nodeMap.get(edge.targetId);
+      if (!source || !target) continue;
+
+      const geom = this.computeEdgeGeometry(source, target, edge.sourcePort, edge.targetPort);
+      const telem: EdgeTelemetry = edgeMetrics[edge.id] ?? {
+        edgeId: edge.id,
+        rps: 0,
+        status: 'idle',
+      };
+
+      const packetDurationSec =
+        telem.rps > 0
+          ? Number(Math.max(0.75, Math.min(2.4, 2.5 - telem.rps / 9000)).toFixed(2))
+          : 2.0;
+
+      result.push({
+        edge,
+        path: geom.path,
+        offsetPath: `path('${geom.path}')`,
+        labelX: geom.labelX,
+        labelY: geom.labelY,
+        telemetry: telem,
+        packetDurationSec,
+      });
+    }
+
+    return result;
+  });
+
+  protected readonly previewWirePath = computed<string | null>(() => {
+    const draft = this.wireDraft();
+    if (!draft) return null;
+
+    let endX = draft.currentX;
+    let endY = draft.currentY;
+    const targetPort = draft.snappedTargetPort;
+
+    if (draft.snappedTargetId && targetPort) {
+      const targetNode = this.store.nodes().find((n) => n.id === draft.snappedTargetId);
+      if (targetNode) {
+        const pt = this.getPortCoords(targetNode, targetPort);
+        endX = pt.x;
+        endY = pt.y;
+      }
+    }
+
+    return this.buildBezierPath(
+      draft.startX,
+      draft.startY,
+      endX,
+      endY,
+      draft.sourcePort,
+      targetPort ?? this.oppositePort(draft.sourcePort),
+    );
+  });
+
+  @HostListener('document:keydown', ['$event'])
+  onDocumentKeyDown(event: KeyboardEvent): void {
+    if (event.key === 'Escape' && this.wireDraft()) {
+      this.wireDraft.set(null);
+      return;
+    }
+
+    const target = event.target as HTMLElement | null;
+    if (
+      target &&
+      (target.tagName === 'INPUT' ||
+        target.tagName === 'TEXTAREA' ||
+        target.tagName === 'SELECT')
+    ) {
+      return;
+    }
+
+    if ((event.metaKey || event.ctrlKey) && (event.key === '=' || event.key === '+')) {
+      event.preventDefault();
+      this.adjustZoom(0.15);
+    } else if ((event.metaKey || event.ctrlKey) && event.key === '-') {
+      event.preventDefault();
+      this.adjustZoom(-0.15);
+    } else if ((event.metaKey || event.ctrlKey) && event.key === '0') {
+      event.preventDefault();
+      this.resetZoom();
+    }
+  }
+
+  protected getNodeMetric(nodeId: string): NodeTelemetry {
+    return (
+      this.store.telemetry().nodeMetrics[nodeId] ?? {
+        nodeId,
+        incomingRps: 0,
+        handledRps: 0,
+        droppedRps: 0,
+        maxCapacityRps: 1000,
+        utilizationPct: 0,
+        estimatedLatencyMs: 0,
+        status: 'healthy',
+        isSpof: false,
+      }
+    );
+  }
+
+  protected getMarkerUrl(status: EdgeTelemetry['status']): string {
+    if (status === 'congested' || status === 'broken') return 'url(#arrow-congested)';
+    if (status === 'heavy') return 'url(#arrow-heavy)';
+    if (status === 'flowing') return 'url(#arrow-flowing)';
+    return 'url(#arrow-idle)';
+  }
+
+  protected formatCompactRps(rps: number): string {
+    if (rps >= 1000) {
+      return `${(rps / 1000).toFixed(1).replace(/\.0$/, '')}k`;
+    }
+    return `${rps}`;
+  }
+
+  protected adjustZoom(delta: number): void {
+    this.setZoom(this.zoom() + delta);
+  }
+
+  protected resetZoom(): void {
+    this.zoom.set(1);
+  }
+
+  protected fitToView(): void {
+    const surface = this.canvasSurface()?.nativeElement;
+    const nodes = this.store.nodes();
+    if (!surface || nodes.length === 0) {
+      this.zoom.set(1);
+      return;
+    }
+
+    const minX = Math.min(...nodes.map((n) => n.x));
+    const minY = Math.min(...nodes.map((n) => n.y));
+    const maxX = Math.max(...nodes.map((n) => n.x + NODE_WIDTH));
+    const maxY = Math.max(...nodes.map((n) => n.y + NODE_HEIGHT));
+
+    const padding = 64;
+    const contentW = Math.max(200, maxX - minX + padding * 2);
+    const contentH = Math.max(200, maxY - minY + padding * 2);
+
+    const scaleX = surface.clientWidth / contentW;
+    const scaleY = surface.clientHeight / contentH;
+    const nextZoom = Number(
+      Math.max(MIN_ZOOM, Math.min(1.2, Math.min(scaleX, scaleY))).toFixed(2),
+    );
+    this.zoom.set(nextZoom);
+
+    queueMicrotask(() => {
+      surface.scrollLeft = Math.max(0, (minX - padding) * nextZoom);
+      surface.scrollTop = Math.max(0, (minY - padding) * nextZoom);
+    });
+  }
+
+  protected onCanvasWheel(event: WheelEvent): void {
+    if (!event.ctrlKey && !event.metaKey) return;
+    event.preventDefault();
+
+    const surface = this.canvasSurface()?.nativeElement;
+    const prevZoom = this.zoom();
+    const step = event.deltaY < 0 ? 0.1 : -0.1;
+    const nextZoom = this.clampZoom(prevZoom + step);
+    if (nextZoom === prevZoom) return;
+
+    if (surface) {
+      const rect = surface.getBoundingClientRect();
+      const pointerOffsetX = event.clientX - rect.left;
+      const pointerOffsetY = event.clientY - rect.top;
+      const stageX = (pointerOffsetX + surface.scrollLeft) / prevZoom;
+      const stageY = (pointerOffsetY + surface.scrollTop) / prevZoom;
+
+      this.zoom.set(nextZoom);
+      queueMicrotask(() => {
+        surface.scrollLeft = Math.max(0, stageX * nextZoom - pointerOffsetX);
+        surface.scrollTop = Math.max(0, stageY * nextZoom - pointerOffsetY);
+      });
+    } else {
+      this.zoom.set(nextZoom);
+    }
+  }
+
+  private setZoom(value: number): void {
+    this.zoom.set(this.clampZoom(value));
+  }
+
+  private clampZoom(value: number): number {
+    return Number(Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, value)).toFixed(2));
+  }
+
+  protected onRpsSliderInput(event: Event): void {
+    const val = Number((event.target as HTMLInputElement).value);
+    this.store.setCustomRps(val);
+  }
+
+  protected onCanvasClick(event: MouseEvent): void {
+    const surface = this.canvasSurface()?.nativeElement;
+    if (
+      event.target === surface ||
+      (event.target as HTMLElement)?.classList.contains('canvas-stage')
+    ) {
+      this.store.clearSelection();
+      this.wireDraft.set(null);
+    }
+  }
+
+  protected onCanvasDragOver(event: DragEvent): void {
+    if (event.dataTransfer?.types.includes('application/x-sysdesign-node-kind')) {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'copy';
+    }
+  }
+
+  protected onCanvasDrop(event: DragEvent): void {
+    const kind = event.dataTransfer?.getData('application/x-sysdesign-node-kind') as
+      | NodeKind
+      | undefined;
+    if (!kind) return;
+    event.preventDefault();
+
+    const coords = this.toStageCoords(event.clientX, event.clientY);
+    this.store.addNode(kind, coords.x - NODE_WIDTH / 2, coords.y - NODE_HEIGHT / 2);
+  }
+
+  protected onPortPointerDown(
+    event: PointerEvent,
+    node: ArchNode,
+    port: PortSide,
+  ): void {
+    if (event.button !== 0) return;
+    event.stopPropagation();
+    event.preventDefault();
+
+    const start = this.getPortCoords(node, port);
+    this.wireDraft.set({
+      sourceId: node.id,
+      sourcePort: port,
+      pointerId: event.pointerId,
+      startX: start.x,
+      startY: start.y,
+      currentX: start.x,
+      currentY: start.y,
+      snappedTargetId: null,
+      snappedTargetPort: null,
+      hasMoved: false,
+    });
+  }
+
+  protected onPortClick(event: MouseEvent, node: ArchNode, port: PortSide): void {
+    event.stopPropagation();
+    const draft = this.wireDraft();
+    if (draft && draft.sourceId !== node.id) {
+      this.store.connectNodes(draft.sourceId, node.id, draft.sourcePort, port);
+      this.wireDraft.set(null);
+    }
+  }
+
+  protected onSurfacePointerMove(event: PointerEvent): void {
+    const draft = this.wireDraft();
+    if (!draft) return;
+
+    const coords = this.toStageCoords(event.clientX, event.clientY);
+    const dist = Math.hypot(coords.x - draft.startX, coords.y - draft.startY);
+    const snap = this.findSnapTarget(coords.x, coords.y, draft.sourceId);
+
+    this.wireDraft.set({
+      ...draft,
+      currentX: coords.x,
+      currentY: coords.y,
+      snappedTargetId: snap?.nodeId ?? null,
+      snappedTargetPort: snap?.port ?? null,
+      hasMoved: draft.hasMoved || dist > 8,
+    });
+  }
+
+  protected onSurfacePointerUp(event: PointerEvent): void {
+    const draft = this.wireDraft();
+    if (!draft) return;
+
+    if (draft.snappedTargetId && draft.snappedTargetId !== draft.sourceId) {
+      this.store.connectNodes(
+        draft.sourceId,
+        draft.snappedTargetId,
+        draft.sourcePort,
+        draft.snappedTargetPort ?? undefined,
+      );
+      this.wireDraft.set(null);
+      return;
+    }
+
+    if (draft.hasMoved) {
+      this.wireDraft.set(null);
+    }
+  }
+
+  protected onNodeClick(event: MouseEvent, node: ArchNode): void {
+    event.stopPropagation();
+    const draft = this.wireDraft();
+    if (draft && draft.sourceId !== node.id) {
+      const targetPort = this.findNearestPort(node, draft.startX, draft.startY);
+      this.store.connectNodes(draft.sourceId, node.id, draft.sourcePort, targetPort);
+      this.wireDraft.set(null);
+      return;
+    }
+    this.store.selectNode(node.id);
+  }
+
+  protected onToggleFailure(event: MouseEvent, nodeId: string): void {
+    event.stopPropagation();
+    this.store.toggleNodeFailure(nodeId);
+  }
+
+  protected onEdgeClick(event: MouseEvent, edgeId: string): void {
+    event.stopPropagation();
+    this.wireDraft.set(null);
+    this.store.selectEdge(edgeId);
+  }
+
+  protected onNodePointerDown(event: PointerEvent, node: ArchNode): void {
+    if (event.button !== 0) return;
+    const handleEl = event.currentTarget as HTMLElement;
+    const coords = this.toStageCoords(event.clientX, event.clientY);
+
+    this.nodeDragSession = {
+      nodeId: node.id,
+      pointerId: event.pointerId,
+      offsetX: coords.x - node.x,
+      offsetY: coords.y - node.y,
+      handleEl,
+    };
+    this.draggingNodeId.set(node.id);
+    this.store.selectNode(node.id);
+    handleEl.setPointerCapture(event.pointerId);
+  }
+
+  protected onNodePointerMove(event: PointerEvent): void {
+    if (!this.nodeDragSession || this.nodeDragSession.pointerId !== event.pointerId) return;
+    if (!this.nodeDragSession.handleEl.hasPointerCapture(event.pointerId)) return;
+
+    const coords = this.toStageCoords(event.clientX, event.clientY);
+    this.store.moveNode(
+      this.nodeDragSession.nodeId,
+      coords.x - this.nodeDragSession.offsetX,
+      coords.y - this.nodeDragSession.offsetY,
+    );
+  }
+
+  protected onNodeLostCapture(): void {
+    this.nodeDragSession = null;
+    this.draggingNodeId.set(null);
+  }
+
+  protected onHandleKeyDown(event: KeyboardEvent, node: ArchNode): void {
+    const step = event.shiftKey ? 40 : 16;
+    switch (event.key) {
+      case 'ArrowLeft':
+        event.preventDefault();
+        this.store.moveNode(node.id, node.x - step, node.y);
+        break;
+      case 'ArrowRight':
+        event.preventDefault();
+        this.store.moveNode(node.id, node.x + step, node.y);
+        break;
+      case 'ArrowUp':
+        event.preventDefault();
+        this.store.moveNode(node.id, node.x, node.y - step);
+        break;
+      case 'ArrowDown':
+        event.preventDefault();
+        this.store.moveNode(node.id, node.x, node.y + step);
+        break;
+    }
+  }
+
+  private toStageCoords(clientX: number, clientY: number): { x: number; y: number } {
+    const surface = this.canvasSurface()?.nativeElement;
+    if (!surface) return { x: clientX, y: clientY };
+    const rect = surface.getBoundingClientRect();
+    const scale = this.zoom();
+    return {
+      x: (clientX - rect.left + surface.scrollLeft) / scale,
+      y: (clientY - rect.top + surface.scrollTop) / scale,
+    };
+  }
+
+  private getPortCoords(node: ArchNode, port: PortSide): { x: number; y: number } {
+    switch (port) {
+      case 'top':
+        return { x: node.x + NODE_WIDTH / 2, y: node.y };
+      case 'right':
+        return { x: node.x + NODE_WIDTH, y: node.y + NODE_HEIGHT / 2 };
+      case 'bottom':
+        return { x: node.x + NODE_WIDTH / 2, y: node.y + NODE_HEIGHT };
+      case 'left':
+        return { x: node.x, y: node.y + NODE_HEIGHT / 2 };
+    }
+  }
+
+  private findSnapTarget(
+    x: number,
+    y: number,
+    excludeNodeId: string,
+  ): { nodeId: string; port: PortSide } | null {
+    const margin = 16;
+    for (const node of this.store.nodes()) {
+      if (node.id === excludeNodeId) continue;
+      if (
+        x >= node.x - margin &&
+        x <= node.x + NODE_WIDTH + margin &&
+        y >= node.y - margin &&
+        y <= node.y + NODE_HEIGHT + margin
+      ) {
+        return {
+          nodeId: node.id,
+          port: this.findNearestPort(node, x, y),
+        };
+      }
+    }
+    return null;
+  }
+
+  private findNearestPort(node: ArchNode, x: number, y: number): PortSide {
+    let bestPort: PortSide = 'left';
+    let bestDist = Infinity;
+    for (const port of PORT_SIDES) {
+      const pt = this.getPortCoords(node, port);
+      const d = Math.hypot(pt.x - x, pt.y - y);
+      if (d < bestDist) {
+        bestDist = d;
+        bestPort = port;
+      }
+    }
+    return bestPort;
+  }
+
+  private computeEdgeGeometry(
+    source: ArchNode,
+    target: ArchNode,
+    explicitSourcePort?: PortSide,
+    explicitTargetPort?: PortSide,
+  ): { path: string; labelX: number; labelY: number } {
+    const dx = target.x + NODE_WIDTH / 2 - (source.x + NODE_WIDTH / 2);
+    const dy = target.y + NODE_HEIGHT / 2 - (source.y + NODE_HEIGHT / 2);
+
+    const sPort: PortSide =
+      explicitSourcePort ??
+      (Math.abs(dx) >= Math.abs(dy)
+        ? dx >= 0
+          ? 'right'
+          : 'left'
+        : dy >= 0
+          ? 'bottom'
+          : 'top');
+
+    const tPort: PortSide =
+      explicitTargetPort ??
+      (Math.abs(dx) >= Math.abs(dy)
+        ? dx >= 0
+          ? 'left'
+          : 'right'
+        : dy >= 0
+          ? 'top'
+          : 'bottom');
+
+    const p1 = this.getPortCoords(source, sPort);
+    const p2 = this.getPortCoords(target, tPort);
+
+    return {
+      path: this.buildBezierPath(p1.x, p1.y, p2.x, p2.y, sPort, tPort),
+      labelX: (p1.x + p2.x) / 2,
+      labelY: (p1.y + p2.y) / 2,
+    };
+  }
+
+  private buildBezierPath(
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+    sPort: PortSide,
+    tPort: PortSide,
+  ): string {
+    const dist = Math.hypot(x2 - x1, y2 - y1);
+    const offset = Math.max(42, Math.min(130, dist * 0.42));
+
+    const c1 = this.offsetControlPoint(x1, y1, sPort, offset);
+    const c2 = this.offsetControlPoint(x2, y2, tPort, offset);
+
+    return `M ${x1} ${y1} C ${c1.x} ${c1.y}, ${c2.x} ${c2.y}, ${x2} ${y2}`;
+  }
+
+  private offsetControlPoint(
+    x: number,
+    y: number,
+    port: PortSide,
+    offset: number,
+  ): { x: number; y: number } {
+    switch (port) {
+      case 'top':
+        return { x, y: y - offset };
+      case 'right':
+        return { x: x + offset, y };
+      case 'bottom':
+        return { x, y: y + offset };
+      case 'left':
+        return { x: x - offset, y };
+    }
+  }
+
+  private oppositePort(port: PortSide): PortSide {
+    switch (port) {
+      case 'top':
+        return 'bottom';
+      case 'right':
+        return 'left';
+      case 'bottom':
+        return 'top';
+      case 'left':
+        return 'right';
+    }
+  }
+}
