@@ -17,6 +17,7 @@ import {
   PortSide,
 } from '../../models/architecture.models';
 import { StudioStore } from '../../state/studio.store';
+import { ServiceIconComponent } from '../service-icon/service-icon.component';
 
 interface NodeDragSession {
   nodeId: string;
@@ -50,7 +51,7 @@ interface RenderedEdge {
 }
 
 const NODE_WIDTH = 276;
-const NODE_HEIGHT = 104;
+const NODE_HEIGHT = 116;
 const STAGE_WIDTH = 1760;
 const STAGE_HEIGHT = 900;
 const MIN_ZOOM = 0.4;
@@ -60,8 +61,13 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
 @Component({
   selector: 'app-design-canvas',
   standalone: true,
+  imports: [ServiceIconComponent],
   template: `
-    <section class="canvas-shell" aria-label="Architecture design and load testing canvas">
+    <section
+      class="canvas-shell"
+      [class.dark-canvas]="store.theme() === 'dark'"
+      aria-label="Architecture design and load testing canvas"
+    >
       <!-- Floating Single-Row Telemetry & Load Pill -->
       @if (store.telemetryBarOpen()) {
         <div class="telemetry-bar">
@@ -195,8 +201,12 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
         #canvasSurface
         class="canvas-surface"
         [class.wiring-active]="!!wireDraft()"
+        [class.pan-ready]="isSpaceHeld()"
+        [class.panning]="isPanning()"
         (click)="onCanvasClick($event)"
+        (scroll)="onSurfaceScroll()"
         (wheel)="onCanvasWheel($event)"
+        (pointerdown)="onSurfacePointerDown($event)"
         (pointermove)="onSurfacePointerMove($event)"
         (pointerup)="onSurfacePointerUp($event)"
         (dragover)="onCanvasDragOver($event)"
@@ -312,31 +322,61 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
               }
             </svg>
 
-            <!-- Edge Pills -->
+            <!-- Edge Pills + Hover Splice Control -->
             @for (item of renderedEdges(); track item.edge.id) {
-              <button
-                type="button"
-                class="edge-label-pill"
-                [class.selected]="store.selectedEdgeId() === item.edge.id"
-                [class.congested]="
-                  item.telemetry.status === 'congested' || item.telemetry.status === 'broken'
-                "
+              <div
+                class="edge-pill-group"
+                [class.selected]="store.selectedEdgeId() === item.edge.id || spliceEdgeId() === item.edge.id"
                 [style.left.px]="item.labelX"
                 [style.top.px]="item.labelY"
-                (click)="onEdgeClick($event, item.edge.id)"
               >
-                <span>{{ item.edge.label || 'Edge' }}</span>
-                @if (item.telemetry.status === 'broken') {
-                  <span class="edge-rps broken">DOWN</span>
-                } @else if (item.telemetry.rps > 0) {
-                  <span class="edge-rps">{{ formatCompactRps(item.telemetry.rps) }}</span>
+                <button
+                  type="button"
+                  class="edge-label-pill"
+                  [class.selected]="store.selectedEdgeId() === item.edge.id"
+                  [class.congested]="
+                    item.telemetry.status === 'congested' || item.telemetry.status === 'broken'
+                  "
+                  (click)="onEdgeClick($event, item.edge.id)"
+                >
+                  <span>{{ item.edge.label || 'Edge' }}</span>
+                  @if (item.telemetry.status === 'broken') {
+                    <span class="edge-rps broken">DOWN</span>
+                  } @else if (item.telemetry.rps > 0) {
+                    <span class="edge-rps">{{ formatCompactRps(item.telemetry.rps) }}</span>
+                  }
+                </button>
+                <button
+                  type="button"
+                  class="edge-splice-btn"
+                  aria-label="Insert node on connection"
+                  title="Insert component mid-wire"
+                  (click)="onOpenSpliceMenu($event, item.edge.id)"
+                >
+                  +
+                </button>
+
+                @if (spliceEdgeId() === item.edge.id) {
+                  <div class="splice-menu" role="menu" (click)="$event.stopPropagation()">
+                    @for (opt of spliceOptions; track opt.kind) {
+                      <button
+                        type="button"
+                        role="menuitem"
+                        class="splice-opt-btn"
+                        (click)="onSpliceChoice(item.edge.id, opt.kind)"
+                      >
+                        + {{ opt.label }}
+                      </button>
+                    }
+                  </div>
                 }
-              </button>
+              </div>
             }
 
             <!-- Minimal Rounded Nodes -->
             @for (node of store.nodes(); track node.id) {
               @let metric = getNodeMetric(node.id);
+              @let svc = store.resolveNodeService(node);
               <article
                 class="arch-node"
                 [class.selected]="store.selectedNodeId() === node.id"
@@ -383,15 +423,25 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
                   >
                     <span
                       class="kind-badge"
-                      [style.--node-accent]="store.getPaletteMeta(node.kind).accentColor"
+                      [style.--node-accent]="svc.badgeColor"
                       aria-hidden="true"
                     >
-                      {{ store.getPaletteMeta(node.kind).shortTag }}
+                      <app-service-icon [kind]="node.kind" [serviceId]="svc.id" [size]="12" />
+                      <span>{{ svc.shortCode }}</span>
                     </span>
                     <span class="node-title">{{ node.label }}</span>
                   </button>
 
                   <span class="replica-pill">{{ node.replicas }}x</span>
+                  <button
+                    type="button"
+                    class="dup-dot-btn"
+                    title="Duplicate node (Cmd/Ctrl+D)"
+                    [attr.aria-label]="'Duplicate ' + node.label"
+                    (click)="onDuplicateNode($event, node.id)"
+                  >
+                    ❐
+                  </button>
                   <button
                     type="button"
                     class="chaos-dot-btn"
@@ -405,6 +455,11 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
                   >
                     {{ node.isFailed ? '↺' : '⚡' }}
                   </button>
+                </div>
+
+                <div class="service-chip-row">
+                  <span class="provider-pill">{{ svc.provider }}</span>
+                  <span class="service-chip-name">{{ node.serviceName || svc.name }}</span>
                 </div>
 
                 @if (node.isFailed) {
@@ -443,8 +498,83 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
         </div>
       </div>
 
+      <!-- Bottom-Left Compact Live Minimap -->
+      @if (store.nodes().length > 0) {
+        <div
+          class="canvas-minimap"
+          aria-label="Canvas overview minimap"
+          (click)="onMinimapClick($event)"
+        >
+          <svg
+            [attr.viewBox]="'0 0 ' + STAGE_WIDTH + ' ' + STAGE_HEIGHT"
+            width="148"
+            height="76"
+            class="minimap-svg"
+          >
+            @for (item of renderedEdges(); track item.edge.id) {
+              <path
+                [attr.d]="item.path"
+                fill="none"
+                stroke="var(--border-strong)"
+                stroke-width="10"
+              />
+            }
+            @for (node of store.nodes(); track node.id) {
+              @let mm = getNodeMetric(node.id);
+              <rect
+                [attr.x]="node.x"
+                [attr.y]="node.y"
+                [attr.width]="NODE_WIDTH"
+                [attr.height]="NODE_HEIGHT"
+                rx="32"
+                [attr.fill]="
+                  mm.status === 'overloaded' || mm.status === 'offline'
+                    ? 'var(--status-err)'
+                    : store.selectedNodeId() === node.id
+                      ? 'var(--accent)'
+                      : 'var(--text-muted)'
+                "
+                [attr.opacity]="store.selectedNodeId() === node.id ? '0.95' : '0.45'"
+              />
+            }
+            <rect
+              [attr.x]="viewportBox().x"
+              [attr.y]="viewportBox().y"
+              [attr.width]="viewportBox().w"
+              [attr.height]="viewportBox().h"
+              rx="18"
+              fill="none"
+              stroke="var(--text-primary)"
+              stroke-width="14"
+              opacity="0.8"
+            />
+          </svg>
+        </div>
+      }
+
       <!-- Bottom-Right Floating Zoom & Full Canvas Pill -->
       <div class="zoom-controls" role="group" aria-label="Canvas zoom controls">
+        <button
+          type="button"
+          class="zoom-btn"
+          aria-label="Undo (Cmd/Ctrl+Z)"
+          title="Undo (Cmd/Ctrl+Z)"
+          [disabled]="!store.canUndo()"
+          (click)="store.undo()"
+        >
+          ↶
+        </button>
+        <button
+          type="button"
+          class="zoom-btn"
+          aria-label="Redo (Cmd/Ctrl+Shift+Z)"
+          title="Redo (Cmd/Ctrl+Shift+Z)"
+          [disabled]="!store.canRedo()"
+          (click)="store.redo()"
+        >
+          ↷
+        </button>
+        <span class="zoom-divider" aria-hidden="true"></span>
         <button
           type="button"
           class="zoom-btn"
@@ -470,6 +600,15 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
           (click)="adjustZoom(0.15)"
         >
           +
+        </button>
+        <span class="zoom-divider" aria-hidden="true"></span>
+        <button
+          type="button"
+          class="zoom-fit-btn format-btn"
+          aria-label="Auto-format messy canvas nodes"
+          (click)="formatAndFit()"
+        >
+          Auto Layout
         </button>
         <span class="zoom-divider" aria-hidden="true"></span>
         <button
@@ -747,6 +886,15 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
       cursor: crosshair;
     }
 
+    .canvas-surface.pan-ready {
+      cursor: grab;
+    }
+
+    .canvas-surface.panning {
+      cursor: grabbing;
+      user-select: none;
+    }
+
     .canvas-zoom-bounds {
       position: relative;
       flex-shrink: 0;
@@ -850,9 +998,21 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
       stroke-dasharray: 6 4;
     }
 
-    .edge-label-pill {
+    .edge-pill-group {
       position: absolute;
       transform: translate(-50%, -50%);
+      display: inline-flex;
+      align-items: center;
+      gap: 0.25rem;
+      z-index: 6;
+    }
+
+    .edge-pill-group.selected,
+    .edge-pill-group:hover {
+      z-index: 18;
+    }
+
+    .edge-label-pill {
       display: inline-flex;
       align-items: center;
       gap: 0.375rem;
@@ -866,7 +1026,73 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
       font-weight: 550;
       cursor: pointer;
       white-space: nowrap;
-      z-index: 6;
+    }
+
+    .edge-splice-btn {
+      inline-size: 20px;
+      block-size: 20px;
+      padding: 0;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--border-strong);
+      background: var(--surface-panel);
+      color: var(--text-primary);
+      font: inherit;
+      font-size: 0.78125rem;
+      font-weight: 700;
+      line-height: 1;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 120ms ease, background-color 120ms ease;
+    }
+
+    .edge-pill-group:hover .edge-splice-btn,
+    .edge-pill-group.selected .edge-splice-btn,
+    .edge-splice-btn:focus-visible {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .edge-splice-btn:hover {
+      background: var(--accent);
+      color: var(--accent-ink);
+      border-color: var(--accent);
+    }
+
+    .splice-menu {
+      position: absolute;
+      inset-block-start: calc(100% + 4px);
+      inset-inline-start: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      flex-direction: column;
+      gap: 0.1875rem;
+      padding: 0.3125rem;
+      min-inline-size: 136px;
+      border-radius: 14px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-panel);
+      z-index: 30;
+    }
+
+    .splice-opt-btn {
+      font: inherit;
+      font-size: 0.71875rem;
+      font-weight: 550;
+      padding: 0.3125rem 0.5625rem;
+      border-radius: 8px;
+      border: none;
+      background: transparent;
+      color: var(--text-primary);
+      text-align: left;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .splice-opt-btn:hover {
+      background: var(--surface-elevated);
     }
 
     .edge-label-pill:hover,
@@ -893,10 +1119,10 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
     .arch-node {
       position: absolute;
       inline-size: 276px;
-      block-size: 104px;
-      padding: 0.75rem 0.875rem;
+      block-size: 116px;
+      padding: 0.6875rem 0.875rem;
       background: var(--surface-panel);
-      border: 1px solid var(--border-subtle);
+      border: 1.5px solid rgb(9 9 11 / 0.24);
       border-radius: 18px;
       display: flex;
       flex-direction: column;
@@ -911,11 +1137,24 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
     }
 
     .arch-node:hover {
-      border-color: var(--border-strong);
+      border-color: rgb(9 9 11 / 0.65);
     }
 
     .arch-node.selected {
-      border: 2px solid var(--accent);
+      border: 2.25px solid var(--accent);
+    }
+
+    .canvas-shell.dark-canvas .arch-node {
+      background: #16161c;
+      border: 1.5px solid rgb(255 255 255 / 0.48);
+    }
+
+    .canvas-shell.dark-canvas .arch-node:hover {
+      border-color: rgb(255 255 255 / 0.85);
+    }
+
+    .canvas-shell.dark-canvas .arch-node.selected {
+      border: 2.25px solid #ffffff;
     }
 
     .arch-node.status-elevated {
@@ -1041,7 +1280,38 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
       background: var(--node-accent);
       padding: 0.1875rem 0.4375rem;
       border-radius: 8px;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.25rem;
       flex-shrink: 0;
+    }
+
+    .service-chip-row {
+      display: flex;
+      align-items: center;
+      gap: 0.375rem;
+      min-inline-size: 0;
+    }
+
+    .provider-pill {
+      font-family: var(--font-mono);
+      font-size: 0.59375rem;
+      font-weight: 700;
+      padding: 0.08rem 0.375rem;
+      border-radius: var(--radius-pill);
+      background: var(--surface-elevated);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-muted);
+      flex-shrink: 0;
+    }
+
+    .service-chip-name {
+      font-size: 0.6875rem;
+      font-weight: 550;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
     .node-title {
@@ -1066,6 +1336,33 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
       border-radius: var(--radius-pill);
       padding: 0.125rem 0.4375rem;
       flex-shrink: 0;
+    }
+
+    .dup-dot-btn {
+      inline-size: 22px;
+      block-size: 22px;
+      display: grid;
+      place-items: center;
+      border-radius: var(--radius-pill);
+      border: none;
+      background: var(--surface-elevated);
+      color: var(--text-secondary);
+      font-size: 0.6875rem;
+      padding: 0;
+      cursor: pointer;
+      opacity: 0;
+      transition: opacity 120ms ease, background-color 120ms ease;
+    }
+
+    .arch-node:hover .dup-dot-btn,
+    .arch-node.selected .dup-dot-btn,
+    .dup-dot-btn:focus-visible {
+      opacity: 1;
+    }
+
+    .dup-dot-btn:hover {
+      background: var(--surface-hover);
+      color: var(--text-primary);
     }
 
     .chaos-dot-btn {
@@ -1169,6 +1466,30 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
       font-weight: 650;
       text-align: center;
       letter-spacing: 0.04em;
+    }
+
+    .canvas-minimap {
+      position: absolute;
+      inset-block-end: 0.875rem;
+      inset-inline-start: 0.875rem;
+      padding: 0.3125rem;
+      border-radius: 14px;
+      border: 1px solid var(--border-strong);
+      background: color-mix(in oklab, var(--surface-panel) 90%, transparent);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      cursor: pointer;
+      z-index: 25;
+    }
+
+    .minimap-svg {
+      display: block;
+    }
+
+    @media (max-width: 760px) {
+      .canvas-minimap {
+        display: none;
+      }
     }
 
     .zoom-controls {
@@ -1303,9 +1624,40 @@ export class DesignCanvasComponent {
   ];
 
   private nodeDragSession: NodeDragSession | null = null;
+  private panSession: { pointerId: number; startX: number; startY: number; scrollLeft: number; scrollTop: number } | null = null;
+  protected readonly NODE_WIDTH = NODE_WIDTH;
+  protected readonly NODE_HEIGHT = NODE_HEIGHT;
   protected readonly draggingNodeId = signal<string | null>(null);
   protected readonly wireDraft = signal<WireDraft | null>(null);
   protected readonly zoom = signal<number>(1);
+  protected readonly spliceEdgeId = signal<string | null>(null);
+  protected readonly isSpaceHeld = signal<boolean>(false);
+  protected readonly isPanning = signal<boolean>(false);
+  private readonly scrollTick = signal<{ left: number; top: number; w: number; h: number }>({
+    left: 0,
+    top: 0,
+    w: 960,
+    h: 560,
+  });
+
+  protected readonly spliceOptions: { kind: NodeKind; label: string }[] = [
+    { kind: 'rate-limiter', label: 'Rate Limiter' },
+    { kind: 'api-gateway', label: 'API Gateway' },
+    { kind: 'load-balancer', label: 'Load Balancer' },
+    { kind: 'redis', label: 'Redis Cache' },
+    { kind: 'message-queue', label: 'Message Queue' },
+  ];
+
+  protected readonly viewportBox = computed(() => {
+    const s = this.scrollTick();
+    const scale = this.zoom();
+    return {
+      x: Math.max(0, Math.round(s.left / scale)),
+      y: Math.max(0, Math.round(s.top / scale)),
+      w: Math.min(STAGE_WIDTH, Math.max(120, Math.round(s.w / scale))),
+      h: Math.min(STAGE_HEIGHT, Math.max(80, Math.round(s.h / scale))),
+    };
+  });
 
   protected readonly renderedEdges = computed<RenderedEdge[]>(() => {
     const nodeMap = new Map(this.store.nodes().map((n) => [n.id, n]));
@@ -1372,9 +1724,15 @@ export class DesignCanvasComponent {
 
   @HostListener('document:keydown', ['$event'])
   onDocumentKeyDown(event: KeyboardEvent): void {
-    if (event.key === 'Escape' && this.wireDraft()) {
-      this.wireDraft.set(null);
-      return;
+    if (event.key === 'Escape') {
+      if (this.wireDraft()) {
+        this.wireDraft.set(null);
+        return;
+      }
+      if (this.spliceEdgeId()) {
+        this.spliceEdgeId.set(null);
+        return;
+      }
     }
 
     const target = event.target as HTMLElement | null;
@@ -1387,15 +1745,62 @@ export class DesignCanvasComponent {
       return;
     }
 
-    if ((event.metaKey || event.ctrlKey) && (event.key === '=' || event.key === '+')) {
+    if (event.code === 'Space' && !event.repeat) {
+      this.isSpaceHeld.set(true);
+    }
+
+    const mod = event.metaKey || event.ctrlKey;
+    if (mod && event.key.toLowerCase() === 'z') {
+      event.preventDefault();
+      if (event.shiftKey) {
+        this.store.redo();
+      } else {
+        this.store.undo();
+      }
+      return;
+    }
+    if (mod && event.key.toLowerCase() === 'y') {
+      event.preventDefault();
+      this.store.redo();
+      return;
+    }
+    if (mod && event.key.toLowerCase() === 'd') {
+      const selNode = this.store.selectedNodeId();
+      if (selNode) {
+        event.preventDefault();
+        this.store.duplicateNode(selNode);
+      }
+      return;
+    }
+    if (event.key === 'Delete' || event.key === 'Backspace') {
+      const selNode = this.store.selectedNodeId();
+      const selEdge = this.store.selectedEdgeId();
+      if (selNode) {
+        event.preventDefault();
+        this.store.removeNode(selNode);
+      } else if (selEdge) {
+        event.preventDefault();
+        this.store.removeEdge(selEdge);
+      }
+      return;
+    }
+
+    if (mod && (event.key === '=' || event.key === '+')) {
       event.preventDefault();
       this.adjustZoom(0.15);
-    } else if ((event.metaKey || event.ctrlKey) && event.key === '-') {
+    } else if (mod && event.key === '-') {
       event.preventDefault();
       this.adjustZoom(-0.15);
-    } else if ((event.metaKey || event.ctrlKey) && event.key === '0') {
+    } else if (mod && event.key === '0') {
       event.preventDefault();
       this.resetZoom();
+    }
+  }
+
+  @HostListener('document:keyup', ['$event'])
+  onDocumentKeyUp(event: KeyboardEvent): void {
+    if (event.code === 'Space') {
+      this.isSpaceHeld.set(false);
     }
   }
 
@@ -1435,6 +1840,11 @@ export class DesignCanvasComponent {
 
   protected resetZoom(): void {
     this.zoom.set(1);
+  }
+
+  protected formatAndFit(): void {
+    this.store.autoLayoutCanvas();
+    this.fitToView();
   }
 
   protected fitToView(): void {
@@ -1508,6 +1918,7 @@ export class DesignCanvasComponent {
   }
 
   protected onCanvasClick(event: MouseEvent): void {
+    this.spliceEdgeId.set(null);
     const surface = this.canvasSurface()?.nativeElement;
     if (
       event.target === surface ||
@@ -1516,6 +1927,68 @@ export class DesignCanvasComponent {
       this.store.clearSelection();
       this.wireDraft.set(null);
     }
+  }
+
+  protected onSurfaceScroll(): void {
+    const surface = this.canvasSurface()?.nativeElement;
+    if (!surface) return;
+    this.scrollTick.set({
+      left: surface.scrollLeft,
+      top: surface.scrollTop,
+      w: surface.clientWidth || 960,
+      h: surface.clientHeight || 560,
+    });
+  }
+
+  protected onSurfacePointerDown(event: PointerEvent): void {
+    const surface = this.canvasSurface()?.nativeElement;
+    if (!surface) return;
+    const isMiddle = event.button === 1;
+    const isSpaceBg =
+      this.isSpaceHeld() &&
+      event.button === 0 &&
+      (event.target === surface ||
+        (event.target as HTMLElement)?.classList.contains('canvas-stage'));
+
+    if (!isMiddle && !isSpaceBg) return;
+    event.preventDefault();
+    this.panSession = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      scrollLeft: surface.scrollLeft,
+      scrollTop: surface.scrollTop,
+    };
+    this.isPanning.set(true);
+    surface.setPointerCapture?.(event.pointerId);
+  }
+
+  protected onMinimapClick(event: MouseEvent): void {
+    const surface = this.canvasSurface()?.nativeElement;
+    const target = event.currentTarget as HTMLElement;
+    if (!surface || !target) return;
+    const rect = target.getBoundingClientRect();
+    const rx = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+    const ry = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
+    const scale = this.zoom();
+    surface.scrollLeft = Math.max(0, rx * STAGE_WIDTH * scale - surface.clientWidth / 2);
+    surface.scrollTop = Math.max(0, ry * STAGE_HEIGHT * scale - surface.clientHeight / 2);
+    this.onSurfaceScroll();
+  }
+
+  protected onOpenSpliceMenu(event: MouseEvent, edgeId: string): void {
+    event.stopPropagation();
+    this.spliceEdgeId.update((curr) => (curr === edgeId ? null : edgeId));
+  }
+
+  protected onSpliceChoice(edgeId: string, kind: NodeKind): void {
+    this.store.spliceNodeOnEdge(edgeId, kind);
+    this.spliceEdgeId.set(null);
+  }
+
+  protected onDuplicateNode(event: MouseEvent, nodeId: string): void {
+    event.stopPropagation();
+    this.store.duplicateNode(nodeId);
   }
 
   protected onCanvasDragOver(event: DragEvent): void {
@@ -1570,6 +2043,16 @@ export class DesignCanvasComponent {
   }
 
   protected onSurfacePointerMove(event: PointerEvent): void {
+    if (this.panSession && this.panSession.pointerId === event.pointerId) {
+      const surface = this.canvasSurface()?.nativeElement;
+      if (surface) {
+        surface.scrollLeft = Math.max(0, this.panSession.scrollLeft - (event.clientX - this.panSession.startX));
+        surface.scrollTop = Math.max(0, this.panSession.scrollTop - (event.clientY - this.panSession.startY));
+        this.onSurfaceScroll();
+      }
+      return;
+    }
+
     const draft = this.wireDraft();
     if (!draft) return;
 
@@ -1588,6 +2071,12 @@ export class DesignCanvasComponent {
   }
 
   protected onSurfacePointerUp(event: PointerEvent): void {
+    if (this.panSession && this.panSession.pointerId === event.pointerId) {
+      this.panSession = null;
+      this.isPanning.set(false);
+      return;
+    }
+
     const draft = this.wireDraft();
     if (!draft) return;
 
@@ -1626,12 +2115,14 @@ export class DesignCanvasComponent {
 
   protected onEdgeClick(event: MouseEvent, edgeId: string): void {
     event.stopPropagation();
+    this.spliceEdgeId.set(null);
     this.wireDraft.set(null);
     this.store.selectEdge(edgeId);
   }
 
   protected onNodePointerDown(event: PointerEvent, node: ArchNode): void {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || this.isSpaceHeld()) return;
+    this.store.snapshotForUndo();
     const handleEl = event.currentTarget as HTMLElement;
     const coords = this.toStageCoords(event.clientX, event.clientY);
 

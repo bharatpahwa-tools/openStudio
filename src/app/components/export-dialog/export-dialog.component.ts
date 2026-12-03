@@ -12,8 +12,10 @@ import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import {
   buildAnimatedSvg,
   buildBrandedReportHtml,
+  buildMermaidDiagram,
   printBrandedPdfReport,
   recordAnimatedWebm,
+  renderSvgToPngBlob,
 } from '../../state/export.utils';
 import { StudioStore } from '../../state/studio.store';
 
@@ -170,9 +172,20 @@ import { StudioStore } from '../../state/studio.store';
               <label for="export-summary-input">Architecture Summary & Details</label>
               <textarea
                 id="export-summary-input"
-                rows="3"
+                rows="2"
                 [value]="store.branding().summary"
                 (input)="onFieldInput('summary', $event)"
+              ></textarea>
+            </div>
+
+            <div class="field">
+              <label for="export-adr-input">ADR / Trade-offs & Risks (Optional)</label>
+              <textarea
+                id="export-adr-input"
+                rows="2"
+                placeholder="Context, key architectural decisions, and mitigation notes..."
+                [value]="store.branding().adrNotes ?? ''"
+                (input)="onFieldInput('adrNotes', $event)"
               ></textarea>
             </div>
           </form>
@@ -225,8 +238,20 @@ import { StudioStore } from '../../state/studio.store';
             Save Project (.json)
           </button>
 
+          <button type="button" class="pill-btn pill-tonal" (click)="copyShareLink()">
+            {{ copyState() === 'link' ? 'Copied Link' : 'Share Link' }}
+          </button>
+
+          <button type="button" class="pill-btn pill-tonal" (click)="copyPng()">
+            {{ copyState() === 'png' ? 'Copied PNG' : 'Copy PNG' }}
+          </button>
+
+          <button type="button" class="pill-btn pill-ghost" (click)="copyMermaid()">
+            {{ copyState() === 'mermaid' ? 'Copied Mermaid' : 'Copy Mermaid' }}
+          </button>
+
           <button type="button" class="pill-btn pill-ghost" (click)="copySvg()">
-            {{ copied() ? 'Copied SVG' : 'Copy SVG' }}
+            {{ copyState() === 'svg' ? 'Copied SVG' : 'Copy SVG' }}
           </button>
         </div>
       </div>
@@ -541,7 +566,7 @@ export class ExportDialogComponent implements OnDestroy {
 
   protected readonly isRecording = signal<boolean>(false);
   protected readonly recordProgress = signal<number>(0);
-  protected readonly copied = signal<boolean>(false);
+  protected readonly copyState = signal<'link' | 'png' | 'mermaid' | 'svg' | null>(null);
   protected readonly isLogoDragOver = signal<boolean>(false);
   protected readonly errorMsg = signal<string | null>(null);
 
@@ -585,7 +610,7 @@ export class ExportDialogComponent implements OnDestroy {
       if (!el) return;
       if (open && !el.open) {
         this.errorMsg.set(null);
-        this.copied.set(false);
+        this.copyState.set(null);
         if (typeof el.showModal === 'function') {
           el.showModal();
         } else {
@@ -621,6 +646,7 @@ export class ExportDialogComponent implements OnDestroy {
       | 'clientName'
       | 'slaTarget'
       | 'summary'
+      | 'adrNotes'
       | 'watermarkText',
     event: Event,
   ): void {
@@ -818,11 +844,71 @@ export class ExportDialogComponent implements OnDestroy {
     if (!svg || typeof navigator === 'undefined' || !navigator.clipboard) return;
     try {
       await navigator.clipboard.writeText(svg);
-      this.copied.set(true);
-      setTimeout(() => this.copied.set(false), 1800);
+      this.flashCopied('svg');
     } catch {
       this.errorMsg.set('Clipboard access blocked. Use Animated SVG download instead.');
     }
+  }
+
+  protected async copyShareLink(): Promise<void> {
+    const url = this.store.buildShareUrl();
+    if (typeof window !== 'undefined' && window.history?.replaceState && url.includes('#s=')) {
+      window.history.replaceState(null, '', url.slice(url.indexOf('#s=')));
+    }
+    if (typeof navigator === 'undefined' || !navigator.clipboard) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      this.flashCopied('link');
+    } catch {
+      this.errorMsg.set('Link updated in address bar. Copy the URL directly to share.');
+    }
+  }
+
+  protected async copyMermaid(): Promise<void> {
+    const code = buildMermaidDiagram(this.store.nodes(), this.store.edges());
+    if (typeof navigator === 'undefined' || !navigator.clipboard) return;
+    try {
+      await navigator.clipboard.writeText(code);
+      this.flashCopied('mermaid');
+    } catch {
+      this.errorMsg.set('Clipboard access blocked for Mermaid diagram.');
+    }
+  }
+
+  protected async copyPng(): Promise<void> {
+    const svg = this.svgMarkup();
+    if (!svg) return;
+    this.errorMsg.set(null);
+    try {
+      const pngBlob = await renderSvgToPngBlob(svg);
+      if (
+        typeof navigator !== 'undefined' &&
+        navigator.clipboard &&
+        typeof ClipboardItem !== 'undefined'
+      ) {
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })]);
+        this.flashCopied('png');
+      } else {
+        this.triggerDownload(pngBlob, `${this.slugTitle()}.png`);
+      }
+    } catch {
+      this.errorMsg.set('Clipboard image copy unavailable—downloaded PNG instead.');
+      try {
+        const pngBlob = await renderSvgToPngBlob(svg);
+        this.triggerDownload(pngBlob, `${this.slugTitle()}.png`);
+      } catch {
+        // Ignore secondary failure
+      }
+    }
+  }
+
+  private flashCopied(kind: 'link' | 'png' | 'mermaid' | 'svg'): void {
+    this.copyState.set(kind);
+    setTimeout(() => {
+      if (this.copyState() === kind) {
+        this.copyState.set(null);
+      }
+    }, 1800);
   }
 
   private slugTitle(): string {

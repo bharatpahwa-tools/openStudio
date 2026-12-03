@@ -34,9 +34,16 @@ import { StudioStore } from '../../state/studio.store';
           [value]="store.activeScenario()"
           (change)="onScenarioChange($event)"
         >
-          <option value="ticket-booking">Ticket Booking</option>
-          <option value="url-shortener">URL Shortener</option>
-          <option value="realtime-chat">Real-Time Chat</option>
+          <optgroup label="Core Patterns">
+            <option value="ticket-booking">Ticket Booking</option>
+            <option value="url-shortener">URL Shortener</option>
+            <option value="realtime-chat">Real-Time Chat</option>
+          </optgroup>
+          <optgroup label="Complex Architectures">
+            <option value="video-streaming">Video Streaming (13 Nodes)</option>
+            <option value="ecommerce-platform">E-Commerce Platform (12 Nodes)</option>
+            <option value="event-observability">Observability Mesh (12 Nodes)</option>
+          </optgroup>
         </select>
       </div>
 
@@ -66,6 +73,10 @@ import { StudioStore } from '../../state/studio.store';
 
         <button type="button" class="pill-btn pill-tonal" (click)="store.toggleExportDrawer()">
           Export / Report
+        </button>
+
+        <button type="button" class="pill-btn pill-tonal" (click)="store.autoLayoutCanvas()">
+          Auto Layout
         </button>
 
         <button type="button" class="pill-btn pill-ghost" (click)="store.clearCanvas()">

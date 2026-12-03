@@ -44,6 +44,10 @@ describe('App', () => {
     expect(compiled.querySelector('.ai-helper-card')).toBeNull();
     expect(compiled.querySelector('.mode-form')).toBeNull();
     expect(compiled.querySelector('.strict-pill')).toBeNull();
+    expect(compiled.querySelectorAll('.service-picker .service-option-btn').length).toBeGreaterThan(
+      0,
+    );
+    expect(compiled.querySelector('.format-btn')?.textContent?.trim()).toBe('Auto Layout');
   });
 
   it('returns to the openStudio landing website from the top bar brand button', async () => {
@@ -145,6 +149,23 @@ describe('App', () => {
     expect(compiled.querySelector('.export-dialog')?.textContent).toContain('Export & Brand Report');
     expect(compiled.querySelector('#export-watermark-input')).toBeTruthy();
     expect(compiled.querySelector('#export-include-cost')).toBeTruthy();
+    expect(compiled.querySelector('#export-adr-input')).toBeTruthy();
+    expect(compiled.querySelector('.export-actions')?.textContent).toContain('Share Link');
+    expect(compiled.querySelector('.export-actions')?.textContent).toContain('Copy PNG');
+    expect(compiled.querySelector('.export-actions')?.textContent).toContain('Copy Mermaid');
+  });
+
+  it('renders canvas minimap, undo/redo controls, and edge splice triggers', async () => {
+    const fixture = TestBed.createComponent(App);
+    const store = TestBed.inject(StudioStore);
+    store.launchSimulator();
+    await fixture.whenStable();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    expect(compiled.querySelector('.canvas-minimap')).toBeTruthy();
+    expect(compiled.querySelector('.edge-splice-btn')).toBeTruthy();
+    expect(compiled.querySelector('button[aria-label="Undo (Cmd/Ctrl+Z)"]')).toBeTruthy();
+    expect(compiled.querySelector('button[aria-label="Redo (Cmd/Ctrl+Shift+Z)"]')).toBeTruthy();
   });
 
   it('opens the Infrastructure Cost Calculator dialog', async () => {

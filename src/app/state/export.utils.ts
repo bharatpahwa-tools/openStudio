@@ -7,10 +7,11 @@ import {
   PortSide,
   ProjectBranding,
   SystemTelemetrySummary,
+  resolveCloudServicePreset,
 } from '../models/architecture.models';
 
 const NODE_WIDTH = 276;
-const NODE_HEIGHT = 104;
+const NODE_HEIGHT = 116;
 const HEADER_HEIGHT = 64;
 const PADDING = 48;
 
@@ -192,11 +193,12 @@ export function buildAnimatedSvg(
   const geom = computeDiagramGeometry(nodes, edges, telemetry);
   const isDark = theme === 'dark';
 
-  const bg = isDark ? '#161618' : '#f8f9fa';
-  const dotColor = isDark ? '#2f2f33' : '#dadce0';
-  const cardBg = isDark ? '#1c1c1e' : '#ffffff';
-  const elevatedBg = isDark ? '#262629' : '#f1f3f4';
-  const border = isDark ? '#343438' : '#e0e2e5';
+  const bg = isDark ? '#0b0b0e' : '#ffffff';
+  const dotColor = isDark ? '#2c2c34' : '#d4d4d8';
+  const cardBg = isDark ? '#16161b' : '#ffffff';
+  const elevatedBg = isDark ? '#1c1c21' : '#efeff2';
+  const border = isDark ? '#34343a' : '#e0e2e5';
+  const nodeBorder = isDark ? '#787886' : '#b4b4bd';
   const textPrimary = isDark ? '#f5f5f7' : '#1d1d1f';
   const textSecondary = isDark ? '#d1d1d6' : '#424245';
   const textMuted = isDark ? '#98989d' : '#6e6e73';
@@ -262,6 +264,7 @@ export function buildAnimatedSvg(
       const x = node.x + geom.offsetX;
       const y = node.y + geom.offsetY;
       const meta = PALETTE_CATALOG.find((p) => p.kind === node.kind) ?? PALETTE_CATALOG[0];
+      const svc = resolveCloudServicePreset(node.kind, node.serviceId);
       const metric = telemetry.nodeMetrics[node.id];
       const status = metric?.status ?? 'healthy';
       const util = metric?.utilizationPct ?? 0;
@@ -273,26 +276,27 @@ export function buildAnimatedSvg(
           ? errColor
           : status === 'elevated'
             ? warnColor
-            : border;
+            : nodeBorder;
       const barColor =
         status === 'overloaded' ? errColor : status === 'elevated' ? warnColor : accent;
       const barFillWidth = Math.round((Math.min(100, util) / 100) * (NODE_WIDTH - 28));
       const strokeDash = node.isFailed ? 'stroke-dasharray="5 4"' : '';
 
       const metricsSvg = node.isFailed
-        ? `<rect x="${x + 14}" y="${y + 62}" width="${NODE_WIDTH - 28}" height="22" rx="11" fill="${isDark ? '#3a1f1f' : '#fce8e6'}" />
-           <text x="${x + NODE_WIDTH / 2}" y="${y + 77}" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="10.5" font-weight="700" fill="${errColor}">OFFLINE</text>`
-        : `<text x="${x + 14}" y="${y + 66}" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="11" font-weight="500" fill="${textSecondary}">${formatRps(incoming)} / ${formatRps(maxCap)} req/s</text>
-           <text x="${x + NODE_WIDTH - 14}" y="${y + 66}" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="11" font-weight="700" fill="${status === 'overloaded' ? errColor : status === 'elevated' ? warnColor : okColor}">${util}%</text>
-           <rect x="${x + 14}" y="${y + 76}" width="${NODE_WIDTH - 28}" height="5" rx="2.5" fill="${elevatedBg}" />
-           <rect x="${x + 14}" y="${y + 76}" width="${Math.max(4, barFillWidth)}" height="5" rx="2.5" fill="${barColor}" />`;
+        ? `<rect x="${x + 14}" y="${y + 74}" width="${NODE_WIDTH - 28}" height="22" rx="11" fill="${isDark ? '#3a1f1f' : '#fce8e6'}" />
+           <text x="${x + NODE_WIDTH / 2}" y="${y + 89}" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="10.5" font-weight="700" fill="${errColor}">OFFLINE</text>`
+        : `<text x="${x + 14}" y="${y + 78}" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="11" font-weight="500" fill="${textSecondary}">${formatRps(incoming)} / ${formatRps(maxCap)} req/s</text>
+           <text x="${x + NODE_WIDTH - 14}" y="${y + 78}" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="11" font-weight="700" fill="${status === 'overloaded' ? errColor : status === 'elevated' ? warnColor : okColor}">${util}%</text>
+           <rect x="${x + 14}" y="${y + 88}" width="${NODE_WIDTH - 28}" height="5" rx="2.5" fill="${elevatedBg}" />
+           <rect x="${x + 14}" y="${y + 88}" width="${Math.max(4, barFillWidth)}" height="5" rx="2.5" fill="${barColor}" />`;
 
       return `
       <g opacity="${node.isFailed ? '0.75' : '1'}">
-        <rect x="${x}" y="${y}" width="${NODE_WIDTH}" height="${NODE_HEIGHT}" rx="18" fill="${cardBg}" stroke="${nodeStroke}" stroke-width="${status === 'overloaded' ? 2 : 1.25}" ${strokeDash} />
-        <rect x="${x + 13}" y="${y + 13}" width="32" height="22" rx="7" fill="${meta.accentColor}" />
-        <text x="${x + 29}" y="${y + 27.5}" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="10" font-weight="700" fill="#ffffff">${escapeXml(meta.shortTag)}</text>
-        <text x="${x + 53}" y="${y + 28}" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="12" font-weight="600" fill="${textPrimary}">${escapeXml(node.label)}</text>
+        <rect x="${x}" y="${y}" width="${NODE_WIDTH}" height="${NODE_HEIGHT}" rx="18" fill="${cardBg}" stroke="${nodeStroke}" stroke-width="${status === 'overloaded' ? 2 : 1.5}" ${strokeDash} />
+        <rect x="${x + 13}" y="${y + 13}" width="36" height="22" rx="7" fill="${svc.badgeColor}" />
+        <text x="${x + 31}" y="${y + 27.5}" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="9.5" font-weight="700" fill="#ffffff">${escapeXml(svc.shortCode)}</text>
+        <text x="${x + 56}" y="${y + 28}" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="12" font-weight="600" fill="${textPrimary}">${escapeXml(node.label)}</text>
+        <text x="${x + 14}" y="${y + 52}" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="10.5" font-weight="500" fill="${textSecondary}">${escapeXml(svc.provider + ' · ' + (node.serviceName || svc.name))}</text>
         <rect x="${x + NODE_WIDTH - 42}" y="${y + 14}" width="28" height="20" rx="10" fill="${elevatedBg}" />
         <text x="${x + NODE_WIDTH - 28}" y="${y + 27.5}" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="10.5" font-weight="600" fill="${textSecondary}">${node.replicas}x</text>
         ${metricsSvg}
@@ -389,6 +393,14 @@ export function buildBrandedReportHtml(
     ? `<div class="watermark-overlay" aria-hidden="true">${escapeXml(watermarkText.toUpperCase())}</div>`
     : '';
 
+  const adrText = branding.adrNotes?.trim() ?? '';
+  const adrSectionHtml = adrText
+    ? `<section class="card">
+        <h2>Architecture Decisions &amp; Trade-offs (ADR)</h2>
+        <p class="summary-text" style="margin-top:0;white-space:pre-line;">${escapeXml(adrText)}</p>
+      </section>`
+    : '';
+
   const costCategoryRows = costBreakdown
     ? costBreakdown.byCategory
         .map(
@@ -418,6 +430,7 @@ export function buildBrandedReportHtml(
   const nodeRows = nodes
     .map((node) => {
       const meta = PALETTE_CATALOG.find((p) => p.kind === node.kind);
+      const svc = resolveCloudServicePreset(node.kind, node.serviceId);
       const metric = telemetry.nodeMetrics[node.id];
       const statusLabel = node.isFailed
         ? 'OFFLINE'
@@ -427,7 +440,7 @@ export function buildBrandedReportHtml(
         node.replicas * (node.costPerReplica ?? meta?.costPerReplica ?? 0);
       return `<tr>
         <td><strong>${escapeXml(node.label)}</strong></td>
-        <td>${escapeXml(meta?.label ?? node.kind)}</td>
+        <td>${escapeXml(meta?.label ?? node.kind)} (${escapeXml(node.serviceName || svc.name)})</td>
         <td>${node.replicas}x</td>
         <td>${(node.replicas * node.capacityPerReplica).toLocaleString()} req/s</td>
         ${includeCosting ? `<td>$${nodeMonthlyCost.toLocaleString()}/mo</td>` : ''}
@@ -693,9 +706,7 @@ export function buildBrandedReportHtml(
       </table>
     </section>
 
-    <footer class="report-footer">
-      Generated with openStudio System Design Simulator · Developed by Bharat Pahwa
-    </footer>
+    ${adrSectionHtml}
 
     <footer class="report-footer">
       Generated with openStudio System Design Simulator · Developed by Bharat Pahwa
@@ -785,11 +796,12 @@ export async function recordAnimatedWebm(
   };
 
   const isDark = theme === 'dark';
-  const bg = isDark ? '#161618' : '#f8f9fa';
-  const dotColor = isDark ? '#2f2f33' : '#dadce0';
-  const cardBg = isDark ? '#1c1c1e' : '#ffffff';
-  const elevatedBg = isDark ? '#262629' : '#f1f3f4';
-  const border = isDark ? '#343438' : '#e0e2e5';
+  const bg = isDark ? '#0b0b0e' : '#ffffff';
+  const dotColor = isDark ? '#2c2c34' : '#d4d4d8';
+  const cardBg = isDark ? '#16161b' : '#ffffff';
+  const elevatedBg = isDark ? '#1c1c21' : '#efeff2';
+  const border = isDark ? '#34343a' : '#e0e2e5';
+  const nodeBorder = isDark ? '#787886' : '#b4b4bd';
   const textPrimary = isDark ? '#f5f5f7' : '#1d1d1f';
   const textSecondary = isDark ? '#d1d1d6' : '#424245';
   const textMuted = isDark ? '#98989d' : '#6e6e73';
@@ -932,7 +944,7 @@ export async function recordAnimatedWebm(
     for (const node of nodes) {
       const x = node.x + geom.offsetX;
       const y = node.y + geom.offsetY;
-      const meta = PALETTE_CATALOG.find((p) => p.kind === node.kind) ?? PALETTE_CATALOG[0];
+      const svc = resolveCloudServicePreset(node.kind, node.serviceId);
       const metric = telemetry.nodeMetrics[node.id];
       const status = metric?.status ?? 'healthy';
       const util = metric?.utilizationPct ?? 0;
@@ -946,42 +958,46 @@ export async function recordAnimatedWebm(
           ? errColor
           : status === 'elevated'
             ? warnColor
-            : border;
-      ctx.lineWidth = status === 'overloaded' ? 2 : 1.25;
+            : nodeBorder;
+      ctx.lineWidth = status === 'overloaded' ? 2 : 1.5;
       ctx.beginPath();
       ctx.roundRect(x, y, NODE_WIDTH, NODE_HEIGHT, 18);
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = meta.accentColor;
+      ctx.fillStyle = svc.badgeColor;
       ctx.beginPath();
-      ctx.roundRect(x + 13, y + 13, 32, 22, 7);
+      ctx.roundRect(x + 13, y + 13, 36, 22, 7);
       ctx.fill();
 
       ctx.fillStyle = '#ffffff';
-      ctx.font = '700 10px -apple-system, BlinkMacSystemFont, sans-serif';
-      const tagW = ctx.measureText(meta.shortTag).width;
-      ctx.fillText(meta.shortTag, x + 29 - tagW / 2, y + 27.5);
+      ctx.font = '700 9.5px -apple-system, BlinkMacSystemFont, sans-serif';
+      const tagW = ctx.measureText(svc.shortCode).width;
+      ctx.fillText(svc.shortCode, x + 31 - tagW / 2, y + 27.5);
 
       ctx.fillStyle = textPrimary;
       ctx.font = '600 12px -apple-system, BlinkMacSystemFont, sans-serif';
-      ctx.fillText(node.label, x + 53, y + 28);
+      ctx.fillText(node.label, x + 56, y + 28);
+
+      ctx.fillStyle = textSecondary;
+      ctx.font = '500 10.5px -apple-system, BlinkMacSystemFont, sans-serif';
+      ctx.fillText(`${svc.provider} · ${node.serviceName || svc.name}`, x + 14, y + 52);
 
       if (!node.isFailed) {
         ctx.fillStyle = textSecondary;
         ctx.font = '500 11px -apple-system, BlinkMacSystemFont, sans-serif';
-        ctx.fillText(`${formatRps(incoming)} / ${formatRps(maxCap)} req/s`, x + 14, y + 66);
+        ctx.fillText(`${formatRps(incoming)} / ${formatRps(maxCap)} req/s`, x + 14, y + 78);
 
         const barW = Math.max(4, Math.round((Math.min(100, util) / 100) * (NODE_WIDTH - 28)));
         ctx.fillStyle = elevatedBg;
         ctx.beginPath();
-        ctx.roundRect(x + 14, y + 76, NODE_WIDTH - 28, 5, 2.5);
+        ctx.roundRect(x + 14, y + 88, NODE_WIDTH - 28, 5, 2.5);
         ctx.fill();
 
         ctx.fillStyle =
           status === 'overloaded' ? errColor : status === 'elevated' ? warnColor : accent;
         ctx.beginPath();
-        ctx.roundRect(x + 14, y + 76, barW, 5, 2.5);
+        ctx.roundRect(x + 14, y + 88, barW, 5, 2.5);
         ctx.fill();
       }
       ctx.globalAlpha = 1;
@@ -1015,4 +1031,56 @@ export async function recordAnimatedWebm(
 
     requestAnimationFrame(tick);
   });
+}
+
+export function buildMermaidDiagram(nodes: ArchNode[], edges: ArchEdge[]): string {
+  const safeId = (id: string) => id.replace(/[^a-zA-Z0-9_]/g, '_');
+  const safeText = (text: string) => text.replace(/"/g, "'").replace(/[<>]/g, '');
+
+  const lines: string[] = ['flowchart LR'];
+  for (const node of nodes) {
+    const svc = resolveCloudServicePreset(node.kind, node.serviceId);
+    const label = safeText(`${node.label} (${node.serviceName || svc.name} · ${node.replicas}x)`);
+    lines.push(`  ${safeId(node.id)}["${label}"]`);
+  }
+  for (const edge of edges) {
+    const edgeText = safeText(edge.label || edge.protocol);
+    lines.push(`  ${safeId(edge.sourceId)} -->|${edgeText}| ${safeId(edge.targetId)}`);
+  }
+  return lines.join('\n');
+}
+
+export async function renderSvgToPngBlob(svgMarkup: string): Promise<Blob> {
+  if (typeof document === 'undefined') {
+    throw new Error('Document is unavailable.');
+  }
+  const svgBlob = new Blob([svgMarkup], { type: 'image/svg+xml;charset=utf-8' });
+  const url = URL.createObjectURL(svgBlob);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = () => reject(new Error('Failed to decode SVG diagram.'));
+      image.src = url;
+    });
+    const scale = 2;
+    const width = Math.max(1, (img.naturalWidth || 960) * scale);
+    const height = Math.max(1, (img.naturalHeight || 540) * scale);
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('Canvas 2D context is unavailable.');
+    }
+    ctx.drawImage(img, 0, 0, width, height);
+    return await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob((blob) => {
+        if (blob) resolve(blob);
+        else reject(new Error('Failed to encode PNG image.'));
+      }, 'image/png');
+    });
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }

@@ -6,6 +6,7 @@ import {
   PaletteItem,
 } from '../../models/architecture.models';
 import { StudioStore } from '../../state/studio.store';
+import { ServiceIconComponent } from '../service-icon/service-icon.component';
 
 const CATEGORIES: PaletteCategory[] = [
   'Edge',
@@ -17,6 +18,7 @@ const CATEGORIES: PaletteCategory[] = [
 @Component({
   selector: 'app-node-palette',
   standalone: true,
+  imports: [ServiceIconComponent],
   template: `
     <aside class="palette-panel" aria-label="Infrastructure component palette">
       <div class="panel-header">
@@ -61,7 +63,7 @@ const CATEGORIES: PaletteCategory[] = [
                       [style.--node-accent]="item.accentColor"
                       aria-hidden="true"
                     >
-                      {{ item.shortTag }}
+                      <app-service-icon [kind]="item.kind" [size]="15" />
                     </span>
                     <span class="item-label">{{ item.label }}</span>
                     <span class="item-plus" aria-hidden="true">+</span>

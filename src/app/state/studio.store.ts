@@ -3,7 +3,9 @@ import {
   ArchEdge,
   ArchNode,
   ArchitectureSnapshot,
+  CLOUD_SERVICE_PRESETS,
   CapacityInputs,
+  CloudServicePreset,
   EDGE_PROTOCOL_OPTIONS,
   EdgeProtocol,
   InfraCostConfig,
@@ -17,6 +19,7 @@ import {
   ProjectBranding,
   SampleScenarioId,
   SavedProjectFile,
+  resolveCloudServicePreset,
 } from '../models/architecture.models';
 import {
   calculateCapacityEstimates,
@@ -43,10 +46,16 @@ export class StudioStore {
     slaTarget: '99.99% Availability · < 100ms P95',
     summary:
       'Distributed booking architecture using L7 load balancing, stateless compute pods, short-TTL Redis seat locks, async event buffering, and ACID SQL persistence.',
+    adrNotes: '',
     watermarkText: 'CONFIDENTIAL',
     includeCostingInReport: true,
     logoDataUrl: null,
   });
+
+  private readonly pastHistory = signal<{ nodes: ArchNode[]; edges: ArchEdge[] }[]>([]);
+  private readonly futureHistory = signal<{ nodes: ArchNode[]; edges: ArchEdge[] }[]>([]);
+  readonly canUndo = computed(() => this.pastHistory().length > 0);
+  readonly canRedo = computed(() => this.futureHistory().length > 0);
 
   readonly selectedNodeId = signal<string | null>('tb-app');
   readonly selectedEdgeId = signal<string | null>(null);
@@ -137,7 +146,9 @@ export class StudioStore {
   );
 
   constructor() {
-    this.hydrateFromLocalStorage();
+    if (!this.hydrateFromUrlHash()) {
+      this.hydrateFromLocalStorage();
+    }
 
     effect(() => {
       const payload: SavedProjectFile = {
@@ -200,6 +211,101 @@ export class StudioStore {
     } catch {
       return false;
     }
+  }
+
+  buildShareUrl(): string {
+    const brandingCopy: ProjectBranding = {
+      ...this.branding(),
+      // Avoid exceeding browser URL hash limits when custom uploaded logos are large
+      logoDataUrl:
+        this.branding().logoDataUrl && this.branding().logoDataUrl!.length < 4000
+          ? this.branding().logoDataUrl
+          : null,
+    };
+    const compact: SavedProjectFile = {
+      version: 1,
+      savedAt: new Date().toISOString(),
+      targetRps: this.targetRps(),
+      branding: brandingCopy,
+      costConfig: this.costConfig(),
+      nodes: this.nodes(),
+      edges: this.edges(),
+    };
+    const json = JSON.stringify(compact);
+    const bytes = new TextEncoder().encode(json);
+    let binary = '';
+    for (let i = 0; i < bytes.length; i++) {
+      binary += String.fromCharCode(bytes[i]);
+    }
+    const base64url = btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    if (typeof window === 'undefined') {
+      return `#s=${base64url}`;
+    }
+    return `${window.location.origin}${window.location.pathname}#s=${base64url}`;
+  }
+
+  private hydrateFromUrlHash(): boolean {
+    if (typeof window === 'undefined') return false;
+    const hash = window.location.hash;
+    if (!hash.startsWith('#s=')) return false;
+    try {
+      const base64 = hash.slice(3).replace(/-/g, '+').replace(/_/g, '/');
+      const pad = base64.length % 4 === 0 ? '' : '='.repeat(4 - (base64.length % 4));
+      const binary = atob(base64 + pad);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      const json = new TextDecoder().decode(bytes);
+      const ok = this.importProjectJson(json);
+      if (ok) {
+        this.activeView.set('studio');
+      }
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+
+  snapshotForUndo(): void {
+    const snap = {
+      nodes: this.nodes().map((n) => ({ ...n })),
+      edges: this.edges().map((e) => ({ ...e })),
+    };
+    this.pastHistory.update((hist) => [...hist.slice(-39), snap]);
+    this.futureHistory.set([]);
+  }
+
+  undo(): void {
+    const past = this.pastHistory();
+    if (past.length === 0) return;
+    const prev = past[past.length - 1];
+    const current = {
+      nodes: this.nodes().map((n) => ({ ...n })),
+      edges: this.edges().map((e) => ({ ...e })),
+    };
+    this.pastHistory.set(past.slice(0, -1));
+    this.futureHistory.update((fut) => [...fut.slice(-39), current]);
+    this.nodes.set(prev.nodes);
+    this.edges.set(prev.edges);
+    this.clearSelection();
+    this.announce('Undid last canvas change.');
+  }
+
+  redo(): void {
+    const future = this.futureHistory();
+    if (future.length === 0) return;
+    const next = future[future.length - 1];
+    const current = {
+      nodes: this.nodes().map((n) => ({ ...n })),
+      edges: this.edges().map((e) => ({ ...e })),
+    };
+    this.futureHistory.set(future.slice(0, -1));
+    this.pastHistory.update((past) => [...past.slice(-39), current]);
+    this.nodes.set(next.nodes);
+    this.edges.set(next.edges);
+    this.clearSelection();
+    this.announce('Redid canvas change.');
   }
 
   private hydrateFromLocalStorage(): void {
@@ -290,6 +396,26 @@ export class StudioStore {
     return (
       PALETTE_CATALOG.find((item) => item.kind === kind) ?? PALETTE_CATALOG[0]
     );
+  }
+
+  getServiceOptions(kind: NodeKind): CloudServicePreset[] {
+    return CLOUD_SERVICE_PRESETS[kind] ?? [];
+  }
+
+  resolveNodeService(node: Pick<ArchNode, 'kind' | 'serviceId'>): CloudServicePreset {
+    return resolveCloudServicePreset(node.kind, node.serviceId);
+  }
+
+  selectNodeService(id: string, serviceId: string): void {
+    const target = this.nodes().find((n) => n.id === id);
+    if (!target) return;
+    const preset = resolveCloudServicePreset(target.kind, serviceId);
+    this.updateNode(id, {
+      serviceId: preset.id,
+      serviceName: preset.name,
+      costPerReplica: preset.suggestedCostPerReplica,
+    });
+    this.announce(`Selected ${preset.name} for ${target.label}.`);
   }
 
   setLoadProfile(profile: LoadProfile): void {
@@ -397,16 +523,20 @@ export class StudioStore {
   addNode(kind: NodeKind, x?: number, y?: number): ArchNode {
     const meta = this.getPaletteMeta(kind);
     const countOfKind = this.nodes().filter((n) => n.kind === kind).length + 1;
+    this.snapshotForUndo();
+    const defaultSvc = resolveCloudServicePreset(kind);
     const offset = (this.nodes().length % 6) * 28;
     const node: ArchNode = {
       id: this.generateId('node'),
       kind,
       label: countOfKind > 1 ? `${meta.label} ${countOfKind}` : meta.label,
+      serviceId: defaultSvc.id,
+      serviceName: defaultSvc.name,
       x: Math.round(x ?? 180 + offset),
       y: Math.round(y ?? 140 + offset),
       replicas: meta.defaultReplicas,
       capacityPerReplica: meta.defaultCapacityPerReplica,
-      costPerReplica: meta.costPerReplica,
+      costPerReplica: defaultSvc.suggestedCostPerReplica ?? meta.costPerReplica,
       role: meta.defaultRole,
       notes: meta.defaultNotes,
       cacheHitRatio: kind === 'redis' ? 80 : kind === 'cdn' ? 70 : 0,
@@ -436,6 +566,8 @@ export class StudioStore {
       Pick<
         ArchNode,
         | 'label'
+        | 'serviceId'
+        | 'serviceName'
         | 'replicas'
         | 'capacityPerReplica'
         | 'costPerReplica'
@@ -490,8 +622,85 @@ export class StudioStore {
     );
   }
 
+  duplicateNode(id: string): ArchNode | null {
+    const source = this.nodes().find((n) => n.id === id);
+    if (!source) return null;
+    this.snapshotForUndo();
+    const copy: ArchNode = {
+      ...source,
+      id: this.generateId('node'),
+      label: source.label.endsWith('Copy') ? source.label : `${source.label} Copy`,
+      x: source.x + 40,
+      y: source.y + 40,
+    };
+    this.nodes.update((list) => [...list, copy]);
+    this.selectNode(copy.id);
+    this.announce(`Duplicated ${source.label}.`);
+    return copy;
+  }
+
+  spliceNodeOnEdge(edgeId: string, kind: NodeKind): ArchNode | null {
+    const edge = this.edges().find((e) => e.id === edgeId);
+    if (!edge) return null;
+    const src = this.nodes().find((n) => n.id === edge.sourceId);
+    const dst = this.nodes().find((n) => n.id === edge.targetId);
+    if (!src || !dst) return null;
+
+    this.snapshotForUndo();
+    const meta = this.getPaletteMeta(kind);
+    const defaultSvc = resolveCloudServicePreset(kind);
+    const midX = Math.max(16, Math.round((src.x + dst.x) / 2));
+    const midY = Math.max(16, Math.round((src.y + dst.y) / 2));
+
+    const inserted: ArchNode = {
+      id: this.generateId('node'),
+      kind,
+      label: meta.label,
+      serviceId: defaultSvc.id,
+      serviceName: defaultSvc.name,
+      x: midX,
+      y: midY,
+      replicas: meta.defaultReplicas,
+      capacityPerReplica: meta.defaultCapacityPerReplica,
+      costPerReplica: defaultSvc.suggestedCostPerReplica ?? meta.costPerReplica,
+      role: meta.defaultRole,
+      notes: meta.defaultNotes,
+      cacheHitRatio: kind === 'redis' ? 80 : kind === 'cdn' ? 70 : 0,
+      ttlSeconds: kind === 'redis' ? 300 : kind === 'cdn' ? 3600 : 0,
+      isFailed: false,
+    };
+
+    const firstProto = this.inferProtocolAndLabel(src.kind, inserted.kind);
+    const e1: ArchEdge = {
+      id: this.generateId('edge'),
+      sourceId: src.id,
+      targetId: inserted.id,
+      sourcePort: edge.sourcePort ?? 'right',
+      targetPort: 'left',
+      label: firstProto.label,
+      protocol: firstProto.protocol,
+    };
+    const e2: ArchEdge = {
+      id: this.generateId('edge'),
+      sourceId: inserted.id,
+      targetId: dst.id,
+      sourcePort: 'right',
+      targetPort: edge.targetPort ?? 'left',
+      label: edge.label,
+      protocol: edge.protocol,
+    };
+
+    this.nodes.update((list) => [...list, inserted]);
+    this.edges.update((list) => [...list.filter((e) => e.id !== edgeId), e1, e2]);
+    this.selectNode(inserted.id);
+    this.announce(`Inserted ${inserted.label} between ${src.label} and ${dst.label}.`);
+    return inserted;
+  }
+
   removeNode(id: string): void {
     const target = this.nodes().find((n) => n.id === id);
+    if (!target) return;
+    this.snapshotForUndo();
     this.nodes.update((list) => list.filter((n) => n.id !== id));
     this.edges.update((list) =>
       list.filter((e) => e.sourceId !== id && e.targetId !== id),
@@ -538,6 +747,7 @@ export class StudioStore {
 
     const sourceNode = this.nodes().find((n) => n.id === sourceId);
     const targetNode = this.nodes().find((n) => n.id === targetId);
+    this.snapshotForUndo();
     const inferred = this.inferProtocolAndLabel(sourceNode?.kind, targetNode?.kind);
 
     const edge: ArchEdge = {
@@ -573,6 +783,8 @@ export class StudioStore {
   }
 
   removeEdge(id: string): void {
+    if (!this.edges().some((e) => e.id === id)) return;
+    this.snapshotForUndo();
     this.edges.update((list) => list.filter((e) => e.id !== id));
     if (this.selectedEdgeId() === id) {
       this.selectedEdgeId.set(null);
@@ -593,6 +805,12 @@ export class StudioStore {
       this.setLoadProfile('peak');
     } else if (scenario === 'url-shortener') {
       this.setCustomRps(14000);
+    } else if (scenario === 'video-streaming') {
+      this.setCustomRps(16000);
+    } else if (scenario === 'ecommerce-platform') {
+      this.setCustomRps(12000);
+    } else if (scenario === 'event-observability') {
+      this.setCustomRps(22000);
     } else {
       this.setCustomRps(9000);
     }
@@ -601,10 +819,182 @@ export class StudioStore {
   }
 
   clearCanvas(): void {
+    if (this.nodes().length > 0 || this.edges().length > 0) {
+      this.snapshotForUndo();
+    }
     this.nodes.set([]);
     this.edges.set([]);
     this.clearSelection();
     this.announce('Cleared canvas.');
+  }
+
+  autoLayoutCanvas(): void {
+    const nodes = this.nodes();
+    if (nodes.length === 0) return;
+    this.snapshotForUndo();
+
+    const edges = this.edges();
+    const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+    const inDegree = new Map<string, number>();
+    const outEdges = new Map<string, ArchEdge[]>();
+    const inParents = new Map<string, string[]>();
+
+    for (const n of nodes) {
+      inDegree.set(n.id, 0);
+      outEdges.set(n.id, []);
+      inParents.set(n.id, []);
+    }
+
+    for (const e of edges) {
+      if (!nodeMap.has(e.sourceId) || !nodeMap.has(e.targetId) || e.sourceId === e.targetId) continue;
+      inDegree.set(e.targetId, (inDegree.get(e.targetId) ?? 0) + 1);
+      outEdges.get(e.sourceId)!.push(e);
+      inParents.get(e.targetId)!.push(e.sourceId);
+    }
+
+    const kindTierPrior: Record<NodeKind, number> = {
+      client: 0,
+      cdn: 1,
+      'rate-limiter': 1,
+      'load-balancer': 2,
+      'api-gateway': 2,
+      'app-server': 3,
+      'message-queue': 4,
+      'pub-sub': 4,
+      worker: 5,
+      redis: 6,
+      'sql-db': 6,
+      'nosql-db': 6,
+      'object-storage': 6,
+      'search-index': 6,
+      notification: 6,
+      monitoring: 6,
+    };
+
+    const layer = new Map<string, number>();
+    for (const n of nodes) {
+      const hasEdges = (inDegree.get(n.id) ?? 0) > 0 || (outEdges.get(n.id)?.length ?? 0) > 0;
+      layer.set(n.id, hasEdges ? 0 : Math.min(4, kindTierPrior[n.kind]));
+    }
+
+    // Longest-path topological relaxation bounded cleanly for cyclic graphs
+    const maxPasses = Math.min(nodes.length * 2, 24);
+    for (let pass = 0; pass < maxPasses; pass++) {
+      let changed = false;
+      for (const e of edges) {
+        if (e.sourceId === e.targetId) continue;
+        const srcL = layer.get(e.sourceId);
+        const dstL = layer.get(e.targetId);
+        if (srcL === undefined || dstL === undefined) continue;
+        const nextL = Math.min(nodes.length - 1, srcL + 1);
+        if (nextL > dstL) {
+          layer.set(e.targetId, nextL);
+          changed = true;
+        }
+      }
+      if (!changed) break;
+    }
+
+    // Compact used columns sequentially (0..K-1) while keeping logical ordering
+    const rawCols = Array.from(new Set(layer.values())).sort((a, b) => a - b);
+    const colRemap = new Map(rawCols.map((c, idx) => [c, idx]));
+
+    const columns = new Map<number, ArchNode[]>();
+    for (const n of nodes) {
+      const c = colRemap.get(layer.get(n.id) ?? 0) ?? 0;
+      if (!columns.has(c)) columns.set(c, []);
+      columns.get(c)!.push(n);
+    }
+
+    // Sort first column by architectural tier then current Y, then refine each column by parent barycenter
+    const colIndices = Array.from(columns.keys()).sort((a, b) => a - b);
+    const rowIndexMap = new Map<string, number>();
+
+    for (const c of colIndices) {
+      const list = columns.get(c)!;
+      list.sort((a, b) => {
+        if (c > 0) {
+          const parentsA = (inParents.get(a.id) ?? []).filter(
+            (pid) => (colRemap.get(layer.get(pid) ?? 0) ?? 0) < c,
+          );
+          const parentsB = (inParents.get(b.id) ?? []).filter(
+            (pid) => (colRemap.get(layer.get(pid) ?? 0) ?? 0) < c,
+          );
+          const baryA =
+            parentsA.length > 0
+              ? parentsA.reduce((sum, pid) => sum + (rowIndexMap.get(pid) ?? 0), 0) / parentsA.length
+              : a.y / 140;
+          const baryB =
+            parentsB.length > 0
+              ? parentsB.reduce((sum, pid) => sum + (rowIndexMap.get(pid) ?? 0), 0) / parentsB.length
+              : b.y / 140;
+          if (Math.abs(baryA - baryB) > 0.05) return baryA - baryB;
+        }
+        const tierDiff = kindTierPrior[a.kind] - kindTierPrior[b.kind];
+        if (tierDiff !== 0) return tierDiff;
+        if (a.y !== b.y) return a.y - b.y;
+        return a.label.localeCompare(b.label);
+      });
+      list.forEach((n, idx) => rowIndexMap.set(n.id, idx));
+    }
+
+    const colCount = Math.max(1, colIndices.length);
+    const colStep =
+      colCount <= 1 ? 350 : Math.max(320, Math.min(358, Math.floor((1700 - 44 - 276) / (colCount - 1))));
+    const rowStep = 148;
+    const nodeHeight = 116;
+    const maxRows = Math.max(...Array.from(columns.values()).map((c) => c.length));
+    const stageCenterY = Math.max(260, (maxRows * rowStep) / 2 + 44);
+
+    const nextPositions = new Map<string, { x: number; y: number }>();
+    colIndices.forEach((c, colPosition) => {
+      const list = columns.get(c)!;
+      const colHeight = (list.length - 1) * rowStep + nodeHeight;
+      const startY = Math.max(44, Math.round(stageCenterY - colHeight / 2));
+      const x = Math.round(44 + colPosition * colStep);
+      list.forEach((n, idx) => {
+        nextPositions.set(n.id, {
+          x,
+          y: startY + idx * rowStep,
+        });
+      });
+    });
+
+    this.nodes.update((list) =>
+      list.map((n) => {
+        const pos = nextPositions.get(n.id);
+        return pos ? { ...n, x: pos.x, y: pos.y } : n;
+      }),
+    );
+
+    // Automatically orient edge ports cleanly to eliminate twisted lines
+    this.edges.update((list) =>
+      list.map((e) => {
+        const src = nextPositions.get(e.sourceId);
+        const dst = nextPositions.get(e.targetId);
+        if (!src || !dst) return e;
+
+        let sourcePort: PortSide = 'right';
+        let targetPort: PortSide = 'left';
+
+        if (dst.x > src.x + 120) {
+          sourcePort = 'right';
+          targetPort = 'left';
+        } else if (dst.x < src.x - 120) {
+          sourcePort = 'bottom';
+          targetPort = 'bottom';
+        } else if (dst.y >= src.y) {
+          sourcePort = 'bottom';
+          targetPort = 'top';
+        } else {
+          sourcePort = 'top';
+          targetPort = 'bottom';
+        }
+        return { ...e, sourcePort, targetPort };
+      }),
+    );
+
+    this.announce('Formatted canvas nodes cleanly.');
   }
 
   evaluateLocally(): MockEvaluationResult {
@@ -772,10 +1162,54 @@ export class StudioStore {
   }
 
   private buildScenarioNodes(scenario: SampleScenarioId): ArchNode[] {
-    return this.buildRawScenarioNodes(scenario).map((node) => ({
-      ...node,
-      costPerReplica: this.getPaletteMeta(node.kind).costPerReplica,
-    }));
+    const scenarioServiceOverrides: Record<string, string> = {
+      'us-app': 'aws-lambda',
+      'us-rds': 'upstash-redis',
+      'us-sql': 'aws-aurora',
+      'rc-app': 'aws-eks',
+      'rc-mq': 'confluent-kafka',
+      'tb-app': 'aws-ecs-fargate',
+      'tb-rds': 'aws-elasticache',
+      'tb-sql': 'aws-aurora',
+      'vs-cdn': 'aws-cloudfront',
+      'vs-rl': 'aws-waf',
+      'vs-gw': 'aws-api-gateway',
+      'vs-mon': 'aws-cloudwatch',
+      'vs-play': 'aws-ecs-fargate',
+      'vs-ingest': 'aws-lambda',
+      'vs-mq': 'aws-msk',
+      'vs-rds': 'aws-elasticache',
+      'vs-search': 'aws-opensearch',
+      'vs-meta': 'aws-dynamodb',
+      'vs-wrk': 'aws-batch',
+      'vs-s3': 'amazon-s3',
+      'ec-cdn': 'cloudflare-cdn',
+      'ec-rl': 'cloudflare-waf',
+      'ec-cat': 'gcp-cloud-run',
+      'ec-pay': 'aws-ecs-fargate',
+      'ec-rds': 'aws-elasticache',
+      'ec-sql': 'aws-aurora',
+      'ec-wrk': 'aws-lambda-async',
+      'ec-notif': 'aws-ses',
+      'eo-cli': 'otel-agent',
+      'eo-lb': 'gcp-cloud-lb',
+      'eo-ps': 'gcp-pubsub',
+      'eo-wrk': 'temporal-worker',
+      'eo-search': 'elasticsearch',
+      'eo-nosql': 'apache-cassandra',
+      'eo-s3': 'amazon-s3',
+      'eo-notif': 'pagerduty',
+    };
+
+    return this.buildRawScenarioNodes(scenario).map((node) => {
+      const preset = resolveCloudServicePreset(node.kind, scenarioServiceOverrides[node.id]);
+      return {
+        ...node,
+        serviceId: preset.id,
+        serviceName: preset.name,
+        costPerReplica: preset.suggestedCostPerReplica ?? this.getPaletteMeta(node.kind).costPerReplica,
+      };
+    });
   }
 
   private buildRawScenarioNodes(
@@ -938,6 +1372,539 @@ export class StudioStore {
           capacityPerReplica: 2500,
           role: 'Sharded Cluster (By Key)',
           notes: 'Partitioned by channel_id + message_ts.',
+          cacheHitRatio: 0,
+          ttlSeconds: 0,
+          isFailed: false,
+        },
+      ];
+    }
+
+    if (scenario === 'video-streaming') {
+      return [
+        {
+          id: 'vs-cli',
+          kind: 'client',
+          label: 'Viewers & Creators',
+          x: 36,
+          y: 265,
+          replicas: 1,
+          capacityPerReplica: 60000,
+          role: 'Adaptive HLS Players',
+          notes: 'Global adaptive bitrate playback & 4K creator uploads.',
+          cacheHitRatio: 0,
+          ttlSeconds: 0,
+          isFailed: false,
+        },
+        {
+          id: 'vs-cdn',
+          kind: 'cdn',
+          label: 'Global Edge CDN',
+          x: 386,
+          y: 160,
+          replicas: 3,
+          capacityPerReplica: 12000,
+          role: 'HLS Edge POP Cache',
+          notes: 'Serves 84% of hot video chunks directly from edge PoPs.',
+          cacheHitRatio: 84,
+          ttlSeconds: 86400,
+          isFailed: false,
+        },
+        {
+          id: 'vs-rl',
+          kind: 'rate-limiter',
+          label: 'Upload Quota Guard',
+          x: 386,
+          y: 380,
+          replicas: 2,
+          capacityPerReplica: 15000,
+          role: 'Token Bucket Guard',
+          notes: 'Throttles abusive upload bursts before origin ingestion.',
+          cacheHitRatio: 0,
+          ttlSeconds: 0,
+          isFailed: false,
+        },
+        {
+          id: 'vs-gw',
+          kind: 'api-gateway',
+          label: 'Control Plane Gateway',
+          x: 736,
+          y: 265,
+          replicas: 3,
+          capacityPerReplica: 9000,
+          role: 'JWT Auth + Routing',
+          notes: 'Validates playback DRM tokens and signs upload URLs.',
+          cacheHitRatio: 0,
+          ttlSeconds: 0,
+          isFailed: false,
+        },
+        {
+          id: 'vs-mon',
+          kind: 'monitoring',
+          label: 'Playback QoE Telemetry',
+          x: 736,
+          y: 55,
+          replicas: 2,
+          capacityPerReplica: 12000,
+          role: 'Startup Latency & Rebuffer Metrics',
+          notes: 'Captures CDN cache ratios and ABR bitrate switch telemetry.',
+          cacheHitRatio: 0,
+          ttlSeconds: 0,
+          isFailed: false,
+        },
+        {
+          id: 'vs-play',
+          kind: 'app-server',
+          label: 'Playback & Catalog API',
+          x: 1086,
+          y: 110,
+          replicas: 3,
+          capacityPerReplica: 3000,
+          role: 'Manifest & Recommendation Service',
+          notes: 'Builds HLS master manifests and personalized feed metadata.',
+          cacheHitRatio: 0,
+          ttlSeconds: 0,
+          isFailed: false,
+        },
+        {
+          id: 'vs-ingest',
+          kind: 'app-server',
+          label: 'Upload & Ingest API',
+          x: 1086,
+          y: 390,
+          replicas: 3,
+          capacityPerReplica: 3000,
+          role: 'Multipart Chunk Orchestrator',
+          notes: 'Commits raw uploads and enqueues DAG transcoding jobs.',
+          cacheHitRatio: 0,
+          ttlSeconds: 0,
+          isFailed: false,
+        },
+        {
+          id: 'vs-mq',
+          kind: 'message-queue',
+          label: 'Kafka Transcode Bus',
+          x: 1086,
+          y: 580,
+          replicas: 3,
+          capacityPerReplica: 12000,
+          role: 'Partitioned Transcode Queue',
+          notes: 'Shards GOP segments across GPU worker pools.',
+          cacheHitRatio: 0,
+          ttlSeconds: 0,
+          isFailed: false,
+        },
+        {
+          id: 'vs-rds',
+          kind: 'redis',
+          label: 'Redis Manifest Cache',
+          x: 1436,
+          y: 40,
+          replicas: 2,
+          capacityPerReplica: 15000,
+          role: 'Hot Playlist & Session Cache',
+          notes: 'Keeps trending manifests and entitlement keys in RAM.',
+          cacheHitRatio: 86,
+          ttlSeconds: 600,
+          isFailed: false,
+        },
+        {
+          id: 'vs-search',
+          kind: 'search-index',
+          label: 'Video Search Index',
+          x: 1436,
+          y: 185,
+          replicas: 2,
+          capacityPerReplica: 6000,
+          role: 'Inverted Title & Tag Search',
+          notes: 'Full-text autocomplete and channel catalog discovery.',
+          cacheHitRatio: 0,
+          ttlSeconds: 0,
+          isFailed: false,
+        },
+        {
+          id: 'vs-meta',
+          kind: 'nosql-db',
+          label: 'Video Metadata NoSQL',
+          x: 1436,
+          y: 330,
+          replicas: 3,
+          capacityPerReplica: 5000,
+          role: 'Wide-Column Video Catalog',
+          notes: 'Multi-region video IDs, captions, and transcode states.',
+          cacheHitRatio: 0,
+          ttlSeconds: 0,
+          isFailed: false,
+        },
+        {
+          id: 'vs-wrk',
+          kind: 'worker',
+          label: 'FFmpeg Transcode Fleet',
+          x: 1436,
+          y: 475,
+          replicas: 4,
+          capacityPerReplica: 3000,
+          role: 'Multi-Bitrate Encode Workers',
+          notes: 'Generates 4K/1080p/720p HLS & thumbnail sprites.',
+          cacheHitRatio: 0,
+          ttlSeconds: 0,
+          isFailed: false,
+        },
+        {
+          id: 'vs-s3',
+          kind: 'object-storage',
+          label: 'HLS Segments S3',
+          x: 1436,
+          y: 620,
+          replicas: 3,
+          capacityPerReplica: 8000,
+          role: 'Durable Media Origin Buckets',
+          notes: 'Immutable segmented media objects + lifecycle archive.',
+          cacheHitRatio: 0,
+          ttlSeconds: 0,
+          isFailed: false,
+        },
+      ];
+    }
+
+    if (scenario === 'ecommerce-platform') {
+      return [
+        {
+          id: 'ec-cli',
+          kind: 'client',
+          label: 'Global Shoppers',
+          x: 36,
+          y: 265,
+          replicas: 1,
+          capacityPerReplica: 60000,
+          role: 'Web, iOS & Android Apps',
+          notes: 'Multi-region browsing, cart mutations, and flash checkouts.',
+          cacheHitRatio: 0,
+          ttlSeconds: 0,
+          isFailed: false,
+        },
+        {
+          id: 'ec-cdn',
+          kind: 'cdn',
+          label: 'Storefront Edge CDN',
+          x: 386,
+          y: 145,
+          replicas: 2,
+          capacityPerReplica: 15000,
+          role: 'Catalog Static + Asset Edge',
+          notes: 'Caches product media and landing storefront fragments.',
+          cacheHitRatio: 78,
+          ttlSeconds: 1800,
+          isFailed: false,
+        },
+        {
+          id: 'ec-rl',
+          kind: 'rate-limiter',
+          label: 'Bot & Checkout Shield',
+          x: 386,
+          y: 385,
+          replicas: 2,
+          capacityPerReplica: 15000,
+          role: 'Distributed Token Bucket',
+          notes: 'Protects sneaker/flash-drop checkout endpoints from bots.',
+          cacheHitRatio: 0,
+          ttlSeconds: 0,
+          isFailed: false,
+        },
+        {
+          id: 'ec-gw',
+          kind: 'api-gateway',
+          label: 'Edge API Gateway',
+          x: 736,
+          y: 265,
+          replicas: 3,
+          capacityPerReplica: 9000,
+          role: 'Auth, TLS & Canary Routing',
+          notes: 'Splits read storefront traffic from transactional checkout.',
+          cacheHitRatio: 0,
+          ttlSeconds: 0,
+          isFailed: false,
+        },
+        {
+          id: 'ec-cat',
+          kind: 'app-server',
+          label: 'Catalog & Search API',
+          x: 1086,
+          y: 105,
+          replicas: 3,
+          capacityPerReplica: 3000,
+          role: 'Stateless Storefront Pods',
+          notes: 'Serves SKU pricing, inventory badges, and faceted search.',
+          cacheHitRatio: 0,
+          ttlSeconds: 0,
+          isFailed: false,
+        },
+        {
+          id: 'ec-pay',
+          kind: 'app-server',
+          label: 'Cart & Checkout API',
+          x: 1086,
+          y: 315,
+          replicas: 3,
+          capacityPerReplica: 3000,
+          role: 'Idempotent Payment Orchestrator',
+          notes: 'Two-phase inventory reserve + PSP payment idempotency keys.',
+          cacheHitRatio: 0,
+          ttlSeconds: 0,
+          isFailed: false,
+        },
+        {
+          id: 'ec-mq',
+          kind: 'message-queue',
+          label: 'Order Events Kafka',
+          x: 1086,
+          y: 525,
+          replicas: 3,
+          capacityPerReplica: 10000,
+          role: 'Outbox CDC Event Stream',
+          notes: 'Guaranteed at-least-once order confirmation events.',
+          cacheHitRatio: 0,
+          ttlSeconds: 0,
+          isFailed: false,
+        },
+        {
+          id: 'ec-rds',
+          kind: 'redis',
+          label: 'Redis Cart & Flash Cache',
+          x: 1436,
+          y: 40,
+          replicas: 2,
+          capacityPerReplica: 15000,
+          role: 'Session + Atomic Inventory Counter',
+          notes: 'Sub-millisecond cart state and atomic SKU stock decrements.',
+          cacheHitRatio: 82,
+          ttlSeconds: 900,
+          isFailed: false,
+        },
+        {
+          id: 'ec-search',
+          kind: 'search-index',
+          label: 'Product Search Index',
+          x: 1436,
+          y: 185,
+          replicas: 2,
+          capacityPerReplica: 6000,
+          role: 'Faceted OpenSearch Cluster',
+          notes: 'Brand, size, price-range filters and typo tolerance.',
+          cacheHitRatio: 0,
+          ttlSeconds: 0,
+          isFailed: false,
+        },
+        {
+          id: 'ec-sql',
+          kind: 'sql-db',
+          label: 'Orders & Ledger SQL',
+          x: 1436,
+          y: 330,
+          replicas: 3,
+          capacityPerReplica: 2500,
+          role: 'Multi-Region ACID Primary + Replicas',
+          notes: 'Transactional order ledger, refunds, and inventory locks.',
+          cacheHitRatio: 0,
+          ttlSeconds: 0,
+          isFailed: false,
+        },
+        {
+          id: 'ec-wrk',
+          kind: 'worker',
+          label: 'Fulfillment & Invoice Pods',
+          x: 1436,
+          y: 475,
+          replicas: 3,
+          capacityPerReplica: 3000,
+          role: 'ERP Sync & Tax Workers',
+          notes: 'Assigns warehouse shipments, tax invoices, and webhooks.',
+          cacheHitRatio: 0,
+          ttlSeconds: 0,
+          isFailed: false,
+        },
+        {
+          id: 'ec-notif',
+          kind: 'notification',
+          label: 'Receipt & SMS Gateway',
+          x: 1436,
+          y: 620,
+          replicas: 2,
+          capacityPerReplica: 8000,
+          role: 'Email / Push / Webhook Delivery',
+          notes: 'Sends order receipts and live delivery status pushes.',
+          cacheHitRatio: 0,
+          ttlSeconds: 0,
+          isFailed: false,
+        },
+      ];
+    }
+
+    if (scenario === 'event-observability') {
+      return [
+        {
+          id: 'eo-cli',
+          kind: 'client',
+          label: 'Telemetry & Edge Agents',
+          x: 36,
+          y: 265,
+          replicas: 1,
+          capacityPerReplica: 60000,
+          role: 'OpenTelemetry Collectors',
+          notes: 'Streams high-volume traces, metrics, and JSON audit logs.',
+          cacheHitRatio: 0,
+          ttlSeconds: 0,
+          isFailed: false,
+        },
+        {
+          id: 'eo-lb',
+          kind: 'load-balancer',
+          label: 'Regional Ingest LB',
+          x: 386,
+          y: 265,
+          replicas: 3,
+          capacityPerReplica: 12000,
+          role: 'L7 Anycast gRPC & HTTP',
+          notes: 'Handles persistent gRPC telemetry streams across PoPs.',
+          cacheHitRatio: 0,
+          ttlSeconds: 0,
+          isFailed: false,
+        },
+        {
+          id: 'eo-rl',
+          kind: 'rate-limiter',
+          label: 'Tenant Quota Guard',
+          x: 736,
+          y: 145,
+          replicas: 3,
+          capacityPerReplica: 12000,
+          role: 'Per-Org Sampling & Quotas',
+          notes: 'Prevents noisy-neighbor log spikes via tail sampling.',
+          cacheHitRatio: 0,
+          ttlSeconds: 0,
+          isFailed: false,
+        },
+        {
+          id: 'eo-gw',
+          kind: 'api-gateway',
+          label: 'Query & Trace API',
+          x: 736,
+          y: 385,
+          replicas: 2,
+          capacityPerReplica: 12000,
+          role: 'RBAC Dashboard Gateway',
+          notes: 'Serves federated Lucene/PromQL queries with tenant isolation.',
+          cacheHitRatio: 0,
+          ttlSeconds: 0,
+          isFailed: false,
+        },
+        {
+          id: 'eo-mq',
+          kind: 'message-queue',
+          label: 'Kafka Partitioned Log',
+          x: 1086,
+          y: 110,
+          replicas: 4,
+          capacityPerReplica: 12000,
+          role: 'Append-Only Ingestion Buffer',
+          notes: '7-day retention shock absorber for 10x incident bursts.',
+          cacheHitRatio: 0,
+          ttlSeconds: 0,
+          isFailed: false,
+        },
+        {
+          id: 'eo-ps',
+          kind: 'pub-sub',
+          label: 'Alert Rules Pub/Sub',
+          x: 1086,
+          y: 295,
+          replicas: 2,
+          capacityPerReplica: 15000,
+          role: 'Streaming Threshold Matcher',
+          notes: 'Evaluates SLO burn alerts across real-time metric windows.',
+          cacheHitRatio: 0,
+          ttlSeconds: 0,
+          isFailed: false,
+        },
+        {
+          id: 'eo-wrk',
+          kind: 'worker',
+          label: 'Stream Rollup Workers',
+          x: 1086,
+          y: 485,
+          replicas: 4,
+          capacityPerReplica: 4000,
+          role: 'PII Scrub & Parquet Compaction',
+          notes: 'Downsamples 1s gauges into 1m rollups and indexes logs.',
+          cacheHitRatio: 0,
+          ttlSeconds: 0,
+          isFailed: false,
+        },
+        {
+          id: 'eo-rds',
+          kind: 'redis',
+          label: 'Hot Metrics Cache',
+          x: 1436,
+          y: 40,
+          replicas: 2,
+          capacityPerReplica: 15000,
+          role: 'Dashboard Query Result Cache',
+          notes: 'Caches 15-minute live dashboard tiles for sub-10ms loads.',
+          cacheHitRatio: 85,
+          ttlSeconds: 60,
+          isFailed: false,
+        },
+        {
+          id: 'eo-search',
+          kind: 'search-index',
+          label: 'Full-Text Log Index',
+          x: 1436,
+          y: 185,
+          replicas: 3,
+          capacityPerReplica: 6000,
+          role: 'Hot NVMe Search Shards',
+          notes: 'Hot 14-day indexed trace spans and structured error logs.',
+          cacheHitRatio: 0,
+          ttlSeconds: 0,
+          isFailed: false,
+        },
+        {
+          id: 'eo-nosql',
+          kind: 'nosql-db',
+          label: 'Time-Series Columnar DB',
+          x: 1436,
+          y: 330,
+          replicas: 4,
+          capacityPerReplica: 5000,
+          role: 'Wide-Column Time-Series Cluster',
+          notes: 'High-write Gorilla/ZSTD compressed metrics storage.',
+          cacheHitRatio: 0,
+          ttlSeconds: 0,
+          isFailed: false,
+        },
+        {
+          id: 'eo-s3',
+          kind: 'object-storage',
+          label: 'Cold Parquet Archive S3',
+          x: 1436,
+          y: 480,
+          replicas: 3,
+          capacityPerReplica: 8000,
+          role: '365-Day Compliance Bucket',
+          notes: 'Columnar Parquet partitions for ad-hoc replay and audits.',
+          cacheHitRatio: 0,
+          ttlSeconds: 0,
+          isFailed: false,
+        },
+        {
+          id: 'eo-notif',
+          kind: 'notification',
+          label: 'Incident Pager & Hooks',
+          x: 1436,
+          y: 630,
+          replicas: 2,
+          capacityPerReplica: 8000,
+          role: 'PagerDuty / Slack / Webhook',
+          notes: 'Routes Sev-1 SLO breach pages and auto-remediation hooks.',
           cacheHitRatio: 0,
           ttlSeconds: 0,
           isFailed: false,
@@ -1135,6 +2102,399 @@ export class StudioStore {
           sourcePort: 'right',
           targetPort: 'left',
           label: 'Persist Msg',
+          protocol: 'db-rw',
+        },
+      ];
+    }
+
+    if (scenario === 'video-streaming') {
+      return [
+        {
+          id: 'vs-e1',
+          sourceId: 'vs-cli',
+          targetId: 'vs-cdn',
+          sourcePort: 'right',
+          targetPort: 'left',
+          label: 'HLS Playback',
+          protocol: 'cache',
+        },
+        {
+          id: 'vs-e2',
+          sourceId: 'vs-cli',
+          targetId: 'vs-rl',
+          sourcePort: 'right',
+          targetPort: 'left',
+          label: 'Upload / API',
+          protocol: 'sync-http',
+        },
+        {
+          id: 'vs-e3',
+          sourceId: 'vs-cdn',
+          targetId: 'vs-gw',
+          sourcePort: 'right',
+          targetPort: 'left',
+          label: 'Origin Miss',
+          protocol: 'sync-http',
+        },
+        {
+          id: 'vs-e4',
+          sourceId: 'vs-rl',
+          targetId: 'vs-gw',
+          sourcePort: 'right',
+          targetPort: 'left',
+          label: 'Allowed Req',
+          protocol: 'sync-http',
+        },
+        {
+          id: 'vs-e5',
+          sourceId: 'vs-gw',
+          targetId: 'vs-mon',
+          sourcePort: 'top',
+          targetPort: 'bottom',
+          label: 'QoE Metrics',
+          protocol: 'async-queue',
+        },
+        {
+          id: 'vs-e6',
+          sourceId: 'vs-gw',
+          targetId: 'vs-play',
+          sourcePort: 'right',
+          targetPort: 'left',
+          label: 'Playback Route',
+          protocol: 'sync-http',
+        },
+        {
+          id: 'vs-e7',
+          sourceId: 'vs-gw',
+          targetId: 'vs-ingest',
+          sourcePort: 'right',
+          targetPort: 'left',
+          label: 'Ingest Route',
+          protocol: 'sync-http',
+        },
+        {
+          id: 'vs-e8',
+          sourceId: 'vs-play',
+          targetId: 'vs-rds',
+          sourcePort: 'right',
+          targetPort: 'left',
+          label: 'Manifest Cache',
+          protocol: 'cache',
+        },
+        {
+          id: 'vs-e9',
+          sourceId: 'vs-play',
+          targetId: 'vs-search',
+          sourcePort: 'right',
+          targetPort: 'left',
+          label: 'Catalog Query',
+          protocol: 'db-rw',
+        },
+        {
+          id: 'vs-e10',
+          sourceId: 'vs-play',
+          targetId: 'vs-meta',
+          sourcePort: 'right',
+          targetPort: 'left',
+          label: 'Metadata Read',
+          protocol: 'db-rw',
+        },
+        {
+          id: 'vs-e11',
+          sourceId: 'vs-ingest',
+          targetId: 'vs-mq',
+          sourcePort: 'bottom',
+          targetPort: 'top',
+          label: 'Transcode Job',
+          protocol: 'async-queue',
+        },
+        {
+          id: 'vs-e12',
+          sourceId: 'vs-ingest',
+          targetId: 'vs-s3',
+          sourcePort: 'right',
+          targetPort: 'left',
+          label: 'Raw Upload',
+          protocol: 'db-rw',
+        },
+        {
+          id: 'vs-e13',
+          sourceId: 'vs-mq',
+          targetId: 'vs-wrk',
+          sourcePort: 'right',
+          targetPort: 'left',
+          label: 'Consume GOP',
+          protocol: 'async-queue',
+        },
+        {
+          id: 'vs-e14',
+          sourceId: 'vs-wrk',
+          targetId: 'vs-s3',
+          sourcePort: 'bottom',
+          targetPort: 'top',
+          label: 'Write Segments',
+          protocol: 'db-rw',
+        },
+        {
+          id: 'vs-e15',
+          sourceId: 'vs-wrk',
+          targetId: 'vs-meta',
+          sourcePort: 'top',
+          targetPort: 'bottom',
+          label: 'Update State',
+          protocol: 'db-rw',
+        },
+      ];
+    }
+
+    if (scenario === 'ecommerce-platform') {
+      return [
+        {
+          id: 'ec-e1',
+          sourceId: 'ec-cli',
+          targetId: 'ec-cdn',
+          sourcePort: 'right',
+          targetPort: 'left',
+          label: 'Storefront Browse',
+          protocol: 'cache',
+        },
+        {
+          id: 'ec-e2',
+          sourceId: 'ec-cli',
+          targetId: 'ec-rl',
+          sourcePort: 'right',
+          targetPort: 'left',
+          label: 'Checkout Burst',
+          protocol: 'sync-http',
+        },
+        {
+          id: 'ec-e3',
+          sourceId: 'ec-cdn',
+          targetId: 'ec-gw',
+          sourcePort: 'right',
+          targetPort: 'left',
+          label: 'Catalog Miss',
+          protocol: 'sync-http',
+        },
+        {
+          id: 'ec-e4',
+          sourceId: 'ec-rl',
+          targetId: 'ec-gw',
+          sourcePort: 'right',
+          targetPort: 'left',
+          label: 'Verified Traffic',
+          protocol: 'sync-http',
+        },
+        {
+          id: 'ec-e5',
+          sourceId: 'ec-gw',
+          targetId: 'ec-cat',
+          sourcePort: 'right',
+          targetPort: 'left',
+          label: 'Catalog Route',
+          protocol: 'sync-http',
+        },
+        {
+          id: 'ec-e6',
+          sourceId: 'ec-gw',
+          targetId: 'ec-pay',
+          sourcePort: 'right',
+          targetPort: 'left',
+          label: 'Checkout Route',
+          protocol: 'sync-http',
+        },
+        {
+          id: 'ec-e7',
+          sourceId: 'ec-cat',
+          targetId: 'ec-rds',
+          sourcePort: 'right',
+          targetPort: 'left',
+          label: 'SKU Cache',
+          protocol: 'cache',
+        },
+        {
+          id: 'ec-e8',
+          sourceId: 'ec-cat',
+          targetId: 'ec-search',
+          sourcePort: 'right',
+          targetPort: 'left',
+          label: 'Faceted Search',
+          protocol: 'db-rw',
+        },
+        {
+          id: 'ec-e9',
+          sourceId: 'ec-pay',
+          targetId: 'ec-rds',
+          sourcePort: 'right',
+          targetPort: 'left',
+          label: 'Cart / Lock',
+          protocol: 'lock',
+        },
+        {
+          id: 'ec-e10',
+          sourceId: 'ec-pay',
+          targetId: 'ec-sql',
+          sourcePort: 'right',
+          targetPort: 'left',
+          label: 'ACID Order',
+          protocol: 'db-rw',
+        },
+        {
+          id: 'ec-e11',
+          sourceId: 'ec-pay',
+          targetId: 'ec-mq',
+          sourcePort: 'bottom',
+          targetPort: 'top',
+          label: 'Outbox Event',
+          protocol: 'async-queue',
+        },
+        {
+          id: 'ec-e12',
+          sourceId: 'ec-mq',
+          targetId: 'ec-wrk',
+          sourcePort: 'right',
+          targetPort: 'left',
+          label: 'Fulfill Order',
+          protocol: 'async-queue',
+        },
+        {
+          id: 'ec-e13',
+          sourceId: 'ec-wrk',
+          targetId: 'ec-sql',
+          sourcePort: 'top',
+          targetPort: 'bottom',
+          label: 'Update Shipment',
+          protocol: 'db-rw',
+        },
+        {
+          id: 'ec-e14',
+          sourceId: 'ec-wrk',
+          targetId: 'ec-notif',
+          sourcePort: 'bottom',
+          targetPort: 'top',
+          label: 'Send Receipt',
+          protocol: 'async-queue',
+        },
+      ];
+    }
+
+    if (scenario === 'event-observability') {
+      return [
+        {
+          id: 'eo-e1',
+          sourceId: 'eo-cli',
+          targetId: 'eo-lb',
+          sourcePort: 'right',
+          targetPort: 'left',
+          label: 'OTLP gRPC',
+          protocol: 'sync-http',
+        },
+        {
+          id: 'eo-e2',
+          sourceId: 'eo-lb',
+          targetId: 'eo-rl',
+          sourcePort: 'right',
+          targetPort: 'left',
+          label: 'Ingest Write',
+          protocol: 'sync-http',
+        },
+        {
+          id: 'eo-e3',
+          sourceId: 'eo-lb',
+          targetId: 'eo-gw',
+          sourcePort: 'right',
+          targetPort: 'left',
+          label: 'Dashboard Read',
+          protocol: 'sync-http',
+        },
+        {
+          id: 'eo-e4',
+          sourceId: 'eo-rl',
+          targetId: 'eo-mq',
+          sourcePort: 'right',
+          targetPort: 'left',
+          label: 'Append Stream',
+          protocol: 'async-queue',
+        },
+        {
+          id: 'eo-e5',
+          sourceId: 'eo-rl',
+          targetId: 'eo-ps',
+          sourcePort: 'right',
+          targetPort: 'left',
+          label: 'Alert Eval',
+          protocol: 'async-queue',
+        },
+        {
+          id: 'eo-e6',
+          sourceId: 'eo-mq',
+          targetId: 'eo-wrk',
+          sourcePort: 'bottom',
+          targetPort: 'top',
+          label: 'Consume Batch',
+          protocol: 'async-queue',
+        },
+        {
+          id: 'eo-e7',
+          sourceId: 'eo-ps',
+          targetId: 'eo-notif',
+          sourcePort: 'right',
+          targetPort: 'left',
+          label: 'SLO Breach',
+          protocol: 'async-queue',
+        },
+        {
+          id: 'eo-e8',
+          sourceId: 'eo-wrk',
+          targetId: 'eo-search',
+          sourcePort: 'right',
+          targetPort: 'left',
+          label: 'Index Logs',
+          protocol: 'db-rw',
+        },
+        {
+          id: 'eo-e9',
+          sourceId: 'eo-wrk',
+          targetId: 'eo-nosql',
+          sourcePort: 'right',
+          targetPort: 'left',
+          label: 'Write Rollups',
+          protocol: 'db-rw',
+        },
+        {
+          id: 'eo-e10',
+          sourceId: 'eo-wrk',
+          targetId: 'eo-s3',
+          sourcePort: 'right',
+          targetPort: 'left',
+          label: 'Flush Parquet',
+          protocol: 'db-rw',
+        },
+        {
+          id: 'eo-e11',
+          sourceId: 'eo-gw',
+          targetId: 'eo-rds',
+          sourcePort: 'right',
+          targetPort: 'left',
+          label: 'Query Cache',
+          protocol: 'cache',
+        },
+        {
+          id: 'eo-e12',
+          sourceId: 'eo-gw',
+          targetId: 'eo-search',
+          sourcePort: 'right',
+          targetPort: 'left',
+          label: 'Search Spans',
+          protocol: 'db-rw',
+        },
+        {
+          id: 'eo-e13',
+          sourceId: 'eo-gw',
+          targetId: 'eo-nosql',
+          sourcePort: 'right',
+          targetPort: 'left',
+          label: 'PromQL Read',
           protocol: 'db-rw',
         },
       ];

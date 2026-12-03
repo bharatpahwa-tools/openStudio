@@ -1,10 +1,12 @@
 import { Component, computed, inject } from '@angular/core';
 import { EDGE_PROTOCOL_OPTIONS, EdgeProtocol } from '../../models/architecture.models';
 import { StudioStore } from '../../state/studio.store';
+import { ServiceIconComponent } from '../service-icon/service-icon.component';
 
 @Component({
   selector: 'app-node-inspector',
   standalone: true,
+  imports: [ServiceIconComponent],
   template: `
     <aside class="inspector-panel" aria-label="Configuration inspector">
       @if (store.selectedNode(); as node) {
@@ -60,6 +62,28 @@ import { StudioStore } from '../../state/studio.store';
               [value]="node.label"
               (input)="onLabelChange(node.id, $event)"
             />
+          </div>
+
+          <div class="field">
+            <span class="field-caption">Cloud Service / Implementation</span>
+            <div class="service-picker" role="group" aria-label="Choose cloud service preset">
+              @for (svc of serviceOptions(); track svc.id) {
+                <button
+                  type="button"
+                  class="service-option-btn"
+                  [class.active]="resolveSelectedServiceId(node.kind, node.serviceId) === svc.id"
+                  (click)="store.selectNodeService(node.id, svc.id)"
+                >
+                  <span class="svc-badge" [style.background]="svc.badgeColor">
+                    <app-service-icon [kind]="node.kind" [serviceId]="svc.id" [size]="13" />
+                  </span>
+                  <span class="svc-meta">
+                    <span class="svc-name">{{ svc.name }}</span>
+                    <span class="svc-sub">{{ svc.provider }} · \${{ svc.suggestedCostPerReplica }}/mo</span>
+                  </span>
+                </button>
+              }
+            </div>
           </div>
 
           <div class="field-row">
@@ -401,10 +425,73 @@ import { StudioStore } from '../../state/studio.store';
       gap: 0.5rem;
     }
 
-    label {
+    label,
+    .field-caption {
       font-size: 0.72rem;
       font-weight: 500;
       color: var(--text-secondary);
+    }
+
+    .service-picker {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 0.3125rem;
+    }
+
+    .service-option-btn {
+      font: inherit;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.375rem 0.5rem;
+      border-radius: 12px;
+      border: 1px solid var(--border-subtle);
+      background: var(--surface-elevated);
+      color: var(--text-primary);
+      cursor: pointer;
+      text-align: left;
+      transition: background-color 120ms ease, border-color 120ms ease;
+    }
+
+    .service-option-btn:hover {
+      background: var(--surface-hover);
+    }
+
+    .service-option-btn.active {
+      background: var(--surface-panel);
+      border: 1.5px solid var(--accent);
+    }
+
+    .svc-badge {
+      inline-size: 1.625rem;
+      block-size: 1.625rem;
+      border-radius: 8px;
+      color: #ffffff;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    .svc-meta {
+      min-inline-size: 0;
+      display: flex;
+      flex-direction: column;
+      line-height: 1.2;
+    }
+
+    .svc-name {
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: var(--text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .svc-sub {
+      font-family: var(--font-mono);
+      font-size: 0.65rem;
+      color: var(--text-muted);
     }
 
     input,
@@ -524,6 +611,19 @@ export class NodeInspectorComponent {
     if (!node) return [];
     return this.store.getPaletteMeta(node.kind).roleOptions;
   });
+
+  protected readonly serviceOptions = computed(() => {
+    const node = this.store.selectedNode();
+    if (!node) return [];
+    return this.store.getServiceOptions(node.kind);
+  });
+
+  protected resolveSelectedServiceId(
+    kind: Parameters<StudioStore['resolveNodeService']>[0]['kind'],
+    serviceId?: string,
+  ): string {
+    return this.store.resolveNodeService({ kind, serviceId }).id;
+  }
 
   protected getNodeLabel(nodeId: string): string {
     return this.store.nodes().find((n) => n.id === nodeId)?.label ?? 'Unknown';

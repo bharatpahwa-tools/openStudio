@@ -1,5 +1,9 @@
 import { TestBed } from '@angular/core/testing';
-import { buildAnimatedSvg, buildBrandedReportHtml } from './export.utils';
+import {
+  buildAnimatedSvg,
+  buildBrandedReportHtml,
+  buildMermaidDiagram,
+} from './export.utils';
 import { StudioStore } from './studio.store';
 
 describe('StudioStore', () => {
@@ -203,5 +207,135 @@ describe('StudioStore', () => {
 
     store.resetServiceCosts();
     expect(store.nodes().find((n) => n.id === 'tb-sql')?.costPerReplica).toBe(290);
+  });
+
+  it('loads complex multi-tier enterprise architectures cleanly with healthy telemetry', () => {
+    store.loadScenario('video-streaming');
+    expect(store.nodes().length).toBe(13);
+    expect(store.edges().length).toBe(15);
+    expect(store.telemetry().errorRatePct).toBe(0);
+    expect(store.costBreakdown().totalMonthlyUsd).toBeGreaterThan(0);
+
+    store.loadScenario('ecommerce-platform');
+    expect(store.nodes().length).toBe(12);
+    expect(store.edges().length).toBe(14);
+    expect(store.telemetry().errorRatePct).toBe(0);
+
+    store.loadScenario('event-observability');
+    expect(store.nodes().length).toBe(12);
+    expect(store.edges().length).toBe(13);
+    expect(store.telemetry().errorRatePct).toBe(0);
+  });
+
+  it('picks real cloud service implementations like AWS Lambda and Amazon S3 per node', () => {
+    const s3Node = store.addNode('object-storage', 200, 180);
+    expect(s3Node.serviceId).toBe('amazon-s3');
+    expect(s3Node.serviceName).toBe('Amazon S3');
+
+    store.selectNodeService(s3Node.id, 'azure-blob');
+    expect(store.selectedNode()?.serviceName).toBe('Azure Blob Storage');
+    expect(store.selectedNode()?.costPerReplica).toBe(55);
+
+    const lambdaNode = store.addNode('app-server', 520, 180);
+    store.selectNodeService(lambdaNode.id, 'aws-lambda');
+    expect(store.selectedNode()?.serviceName).toBe('AWS Lambda');
+
+    const cosmosNode = store.addNode('nosql-db', 840, 180);
+    store.selectNodeService(cosmosNode.id, 'azure-cosmosdb');
+    expect(store.selectedNode()?.serviceName).toBe('Azure Cosmos DB');
+
+    const svg = buildAnimatedSvg(
+      store.nodes(),
+      store.edges(),
+      store.telemetry(),
+      store.theme(),
+      store.branding(),
+    );
+    expect(svg).toContain('Azure Blob Storage');
+    expect(svg).toContain('AWS Lambda');
+    expect(svg).toContain('Azure Cosmos DB');
+  });
+
+  it('auto-layouts tangled and overlapping nodes cleanly without collisions', () => {
+    // Deliberately scramble every node to stacked messy positions
+    for (const node of store.nodes()) {
+      store.moveNode(node.id, 120, 120);
+    }
+    const overlapCountBefore = store
+      .nodes()
+      .filter((n) => n.x === 120 && n.y === 120).length;
+    expect(overlapCountBefore).toBe(store.nodes().length);
+
+    store.autoLayoutCanvas();
+    const formatted = store.nodes();
+
+    // Every pair of nodes must no longer collide
+    for (let i = 0; i < formatted.length; i++) {
+      for (let j = i + 1; j < formatted.length; j++) {
+        const dx = Math.abs(formatted[i].x - formatted[j].x);
+        const dy = Math.abs(formatted[i].y - formatted[j].y);
+        const nonOverlapping = dx >= 276 || dy >= 116;
+        expect(nonOverlapping).toBe(true);
+      }
+    }
+
+    // Left-to-right flow order should be preserved (client at smallest x)
+    const cli = formatted.find((n) => n.kind === 'client')!;
+    const db = formatted.find((n) => n.kind === 'sql-db')!;
+    expect(cli.x).toBeLessThan(db.x);
+  });
+
+  it('supports undo, redo, node duplication, and mid-edge node splicing', () => {
+    const startNodes = store.nodes().length;
+    const startEdges = store.edges().length;
+
+    const dup = store.duplicateNode('tb-app');
+    expect(dup).toBeTruthy();
+    expect(store.nodes().length).toBe(startNodes + 1);
+    expect(store.canUndo()).toBe(true);
+
+    store.undo();
+    expect(store.nodes().length).toBe(startNodes);
+    expect(store.canRedo()).toBe(true);
+
+    store.redo();
+    expect(store.nodes().length).toBe(startNodes + 1);
+
+    const edgeId = store.edges()[0].id;
+    const spliced = store.spliceNodeOnEdge(edgeId, 'rate-limiter');
+    expect(spliced).toBeTruthy();
+    expect(store.nodes().length).toBe(startNodes + 2);
+    expect(store.edges().length).toBe(startEdges + 1);
+  });
+
+  it('generates zero-backend share links, Mermaid flowcharts, and ADR sections in reports', () => {
+    const shareUrl = store.buildShareUrl();
+    expect(shareUrl).toContain('#s=');
+
+    const mermaid = buildMermaidDiagram(store.nodes(), store.edges());
+    expect(mermaid).toContain('flowchart LR');
+    expect(mermaid).toContain('Booking API Service');
+
+    store.updateBranding({
+      adrNotes: 'Chose Redis seat locks with 300s TTL to absorb checkout surges safely.',
+    });
+    const svg = buildAnimatedSvg(
+      store.nodes(),
+      store.edges(),
+      store.telemetry(),
+      store.theme(),
+      store.branding(),
+    );
+    const html = buildBrandedReportHtml(
+      svg,
+      store.branding(),
+      store.nodes(),
+      store.edges(),
+      store.telemetry(),
+      store.capacityEstimates(),
+      store.costBreakdown(),
+    );
+    expect(html).toContain('Architecture Decisions');
+    expect(html).toContain('Redis seat locks with 300s TTL');
   });
 });
