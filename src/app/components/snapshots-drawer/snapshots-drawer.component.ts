@@ -158,7 +158,7 @@ import { StudioStore } from '../../state/studio.store';
       border-radius: var(--radius-pill);
       border: none;
       background: var(--accent);
-      color: #ffffff;
+      color: var(--accent-ink);
       cursor: pointer;
     }
 

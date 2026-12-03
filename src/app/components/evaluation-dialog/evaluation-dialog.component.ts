@@ -173,7 +173,7 @@ import { StudioStore } from '../../state/studio.store';
     .done-btn {
       background: var(--accent);
       border: 1px solid var(--accent);
-      color: #ffffff;
+      color: var(--accent-ink);
     }
 
     .score-hero {

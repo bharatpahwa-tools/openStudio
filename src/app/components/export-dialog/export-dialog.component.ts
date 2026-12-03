@@ -511,7 +511,7 @@ import { StudioStore } from '../../state/studio.store';
 
     .pill-primary {
       background: var(--accent);
-      color: #ffffff;
+      color: var(--accent-ink);
     }
 
     .pill-primary:hover {

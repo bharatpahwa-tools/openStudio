@@ -204,6 +204,7 @@ const CATEGORIES: PaletteCategory[] = [
       inline-size: 1.75rem;
       block-size: 1.75rem;
       border-radius: 8px;
+      font-family: var(--font-mono);
       color: #ffffff;
       background: var(--node-accent);
       font-size: 0.59375rem;

@@ -1034,6 +1034,7 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
     }
 
     .kind-badge {
+      font-family: var(--font-mono);
       font-size: 0.625rem;
       font-weight: 700;
       color: #ffffff;
@@ -1148,7 +1149,7 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
     }
 
     .fill-healthy {
-      background: var(--accent);
+      background: var(--edge-flowing);
     }
 
     .fill-elevated {
