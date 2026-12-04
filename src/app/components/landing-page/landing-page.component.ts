@@ -584,7 +584,7 @@ const BLUEPRINT_PREVIEWS: BlueprintPreview[] = [
         <section class="hero" aria-labelledby="hero-heading">
           <div class="eyebrow-pill">
             <span class="eyebrow-dot" aria-hidden="true"></span>
-            System Design Canvas · Request Tracer · API & Schema Docs
+            <span>Canvas · Request Trace · API Docs</span>
           </div>
 
           <h1 id="hero-heading" class="hero-headline">
@@ -732,7 +732,13 @@ const BLUEPRINT_PREVIEWS: BlueprintPreview[] = [
                     [class.hot]="!offline && util >= 82"
                     [class.trace-current]="currentTrace"
                     [class.trace-visited]="!currentTrace && visitedTrace"
-                    [attr.aria-label]="'Inspect hop ' + node.name + ' (' + (offline ? 'offline' : util + '% utilization') + ')'"
+                    [attr.aria-label]="
+                      'Inspect hop ' +
+                      node.name +
+                      ' (' +
+                      (offline ? 'offline' : util + '% utilization') +
+                      ')'
+                    "
                     [style.left.%]="(node.x / stageWidth) * 100"
                     [style.top.%]="(node.y / stageHeight) * 100"
                     [style.width.%]="(nodeWidth / stageWidth) * 100"
@@ -1085,6 +1091,7 @@ const BLUEPRINT_PREVIEWS: BlueprintPreview[] = [
       display: flex;
       align-items: center;
       gap: 0.5rem;
+      min-inline-size: 0;
     }
 
     .brand-glyph {
@@ -1104,6 +1111,7 @@ const BLUEPRINT_PREVIEWS: BlueprintPreview[] = [
       font-weight: 800;
       letter-spacing: -0.03em;
       color: var(--bw-ink);
+      white-space: nowrap;
     }
 
     .live-chip {
@@ -1204,11 +1212,18 @@ const BLUEPRINT_PREVIEWS: BlueprintPreview[] = [
       flex: 1;
       max-inline-size: 1080px;
       inline-size: 100%;
+      min-inline-size: 0;
       margin-inline: auto;
       padding: 2.25rem 1.25rem 3.5rem;
       display: flex;
       flex-direction: column;
       gap: 3rem;
+    }
+
+    .showcase-section,
+    .bento-section {
+      inline-size: 100%;
+      min-inline-size: 0;
     }
 
     /* Compact High-Impact Hero */
@@ -1224,6 +1239,10 @@ const BLUEPRINT_PREVIEWS: BlueprintPreview[] = [
       display: inline-flex;
       align-items: center;
       gap: 0.45rem;
+      max-inline-size: 100%;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
       font-size: 0.75rem;
       font-weight: 600;
       padding: 0.32rem 0.9rem;
@@ -1240,6 +1259,7 @@ const BLUEPRINT_PREVIEWS: BlueprintPreview[] = [
     .eyebrow-dot {
       inline-size: 7px;
       block-size: 7px;
+      flex-shrink: 0;
       border-radius: 50%;
       background: var(--accent);
     }
@@ -1247,7 +1267,7 @@ const BLUEPRINT_PREVIEWS: BlueprintPreview[] = [
     .hero-headline {
       margin: 0;
       font-family: var(--font-display);
-      font-size: clamp(2.15rem, 1.45rem + 3vw, 3.65rem);
+      font-size: clamp(1.85rem, 1.25rem + 3.2vw, 3.65rem);
       font-weight: 800;
       line-height: 1.05;
       letter-spacing: -0.04em;
@@ -1335,6 +1355,8 @@ const BLUEPRINT_PREVIEWS: BlueprintPreview[] = [
 
     /* Interactive Liquid Glass Workbench Preview */
     .showcase-card {
+      inline-size: 100%;
+      min-inline-size: 0;
       border-radius: 28px;
       padding: 0.875rem;
       border: 1px solid transparent;
@@ -1354,6 +1376,7 @@ const BLUEPRINT_PREVIEWS: BlueprintPreview[] = [
       align-items: center;
       justify-content: space-between;
       gap: 0.625rem;
+      min-inline-size: 0;
     }
 
     .blueprint-tabs {
@@ -1371,6 +1394,9 @@ const BLUEPRINT_PREVIEWS: BlueprintPreview[] = [
       font-size: 0.78125rem;
       font-weight: 550;
       padding: 0.34rem 0.8rem;
+      flex: 0 0 auto;
+      white-space: nowrap;
+      touch-action: manipulation;
       border-radius: var(--radius-pill);
       border: 1px solid transparent;
       background: transparent;
@@ -1407,6 +1433,9 @@ const BLUEPRINT_PREVIEWS: BlueprintPreview[] = [
       font-size: 0.72rem;
       font-weight: 600;
       padding: 0.3rem 0.65rem;
+      flex: 0 0 auto;
+      white-space: nowrap;
+      touch-action: manipulation;
       border-radius: var(--radius-pill);
       border: 1px solid transparent;
       background: transparent;
@@ -1454,10 +1483,13 @@ const BLUEPRINT_PREVIEWS: BlueprintPreview[] = [
       display: flex;
       flex-direction: column;
       gap: 0.625rem;
+      inline-size: 100%;
+      min-inline-size: 0;
     }
 
     .stage-aspect {
       position: relative;
+      flex: none;
       inline-size: 100%;
       max-inline-size: 760px;
       aspect-ratio: 560 / 236;
@@ -1468,27 +1500,29 @@ const BLUEPRINT_PREVIEWS: BlueprintPreview[] = [
     .stage-svg {
       position: absolute;
       inset: 0;
+      z-index: 1;
       inline-size: 100%;
       block-size: 100%;
       display: block;
+      pointer-events: none;
     }
 
     .stage-wire {
       stroke: var(--bw-ink-secondary);
-      stroke-width: 1.75;
+      stroke-width: 2.25;
       stroke-dasharray: 6 5;
-      opacity: 0.72;
+      opacity: 0.88;
       animation: stagePulse 1.5s linear infinite;
     }
 
     .stage-wire.surge {
       animation-duration: 0.65s;
-      opacity: 0.92;
+      opacity: 1;
     }
 
     .stage-wire.lit {
       stroke: var(--accent);
-      stroke-width: 2.75;
+      stroke-width: 3;
       opacity: 1;
       animation-duration: 0.75s;
     }
@@ -1505,8 +1539,9 @@ const BLUEPRINT_PREVIEWS: BlueprintPreview[] = [
       text-align: start;
       color: var(--bw-ink);
       position: absolute;
-      border-radius: 14px;
-      padding: clamp(5px, 1.1cqw, 9px) clamp(7px, 1.4cqw, 11px);
+      z-index: 2;
+      border-radius: clamp(8px, 2cqw, 14px);
+      padding: clamp(3px, 1cqw, 9px) clamp(5px, 1.3cqw, 11px);
       border: 1.5px solid transparent;
       background:
         var(--glass-node-bg) padding-box,
@@ -1516,6 +1551,8 @@ const BLUEPRINT_PREVIEWS: BlueprintPreview[] = [
       display: flex;
       flex-direction: column;
       justify-content: space-between;
+      overflow: hidden;
+      touch-action: manipulation;
       cursor: pointer;
       transition:
         border-color 140ms ease,
@@ -1563,15 +1600,17 @@ const BLUEPRINT_PREVIEWS: BlueprintPreview[] = [
 
     .sgn-code {
       font-family: var(--font-mono);
-      font-size: clamp(8px, 1.5cqw, 10px);
+      font-size: clamp(7px, 1.5cqw, 10px);
       font-weight: 700;
+      line-height: 1;
       color: var(--bw-muted);
     }
 
     .sgn-state {
       font-family: var(--font-mono);
-      font-size: clamp(8px, 1.5cqw, 10px);
+      font-size: clamp(7px, 1.5cqw, 10px);
       font-weight: 700;
+      line-height: 1;
       color: var(--ok);
     }
 
@@ -1584,7 +1623,7 @@ const BLUEPRINT_PREVIEWS: BlueprintPreview[] = [
     }
 
     .sgn-name {
-      font-size: clamp(9px, 1.85cqw, 12px);
+      font-size: clamp(8px, 1.85cqw, 12px);
       font-weight: 650;
       line-height: 1.15;
       color: var(--bw-ink);
@@ -1596,7 +1635,7 @@ const BLUEPRINT_PREVIEWS: BlueprintPreview[] = [
     .sgn-bar-track {
       display: block;
       inline-size: 100%;
-      block-size: 4px;
+      block-size: clamp(2.5px, 0.6cqw, 4px);
       border-radius: 999px;
       background: var(--bw-border);
       overflow: hidden;
@@ -1729,6 +1768,7 @@ const BLUEPRINT_PREVIEWS: BlueprintPreview[] = [
     }
 
     .flow-pill-card {
+      min-inline-size: 0;
       display: flex;
       align-items: flex-start;
       gap: 0.75rem;
@@ -1806,6 +1846,7 @@ const BLUEPRINT_PREVIEWS: BlueprintPreview[] = [
     }
 
     .bento-card {
+      min-inline-size: 0;
       border-radius: 24px;
       padding: 1.4rem;
       border: 1px solid transparent;
@@ -2010,7 +2051,30 @@ const BLUEPRINT_PREVIEWS: BlueprintPreview[] = [
       }
     }
 
-    @media (max-width: 820px) {
+    @media (max-width: 960px) {
+      .live-chip {
+        display: none;
+      }
+
+      .showcase-toolbar {
+        flex-direction: column;
+        align-items: stretch;
+      }
+
+      .blueprint-tabs {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        inline-size: 100%;
+        border-radius: 16px;
+        gap: 0.25rem;
+      }
+
+      .sim-controls-pill {
+        inline-size: 100%;
+        justify-content: center;
+        border-radius: 16px;
+      }
+
       .flow-strip {
         grid-template-columns: 1fr;
       }
@@ -2021,13 +2085,16 @@ const BLUEPRINT_PREVIEWS: BlueprintPreview[] = [
     }
 
     @media (max-width: 760px) {
-      .nav-links,
-      .live-chip {
+      .nav-shell {
+        padding: 0.625rem 0.875rem 0;
+      }
+
+      .nav-links {
         display: none;
       }
 
       .page-main {
-        padding-block: 1.5rem 2.75rem;
+        padding: 1.5rem 0.875rem 2.75rem;
         gap: 2.25rem;
       }
 
@@ -2037,6 +2104,126 @@ const BLUEPRINT_PREVIEWS: BlueprintPreview[] = [
 
       .bento-wide {
         grid-column: span 1;
+      }
+
+      .bento-card {
+        border-radius: 20px;
+        padding: 1.125rem;
+      }
+
+      .showcase-footer {
+        flex-direction: column;
+        align-items: stretch;
+      }
+
+      .stage-launch-link {
+        text-align: center;
+        border: 1px solid var(--bw-border);
+        border-radius: var(--radius-pill);
+        background: var(--bw-elevated);
+        padding: 0.55rem 0.875rem;
+      }
+    }
+
+    @media (max-width: 600px) {
+      .nav-pill {
+        padding: 0.375rem 0.4375rem 0.375rem 0.75rem;
+        gap: 0.5rem;
+      }
+
+      .brand-wordmark {
+        font-size: 0.95rem;
+      }
+
+      .nav-launch-btn {
+        padding: 0.4rem 0.8125rem;
+        font-size: 0.8125rem;
+      }
+
+      .eyebrow-pill {
+        border-radius: var(--radius-pill);
+        justify-content: center;
+        gap: 0.35rem;
+        font-size: clamp(0.625rem, 2.8vw, 0.72rem);
+        padding: 0.28rem 0.7rem;
+      }
+
+      .hero-lead {
+        font-size: 0.9375rem;
+      }
+
+      .hero-cta-row {
+        flex-direction: column;
+        inline-size: 100%;
+      }
+
+      .cta-primary,
+      .cta-secondary {
+        inline-size: 100%;
+      }
+
+      .showcase-card {
+        border-radius: 20px;
+        padding: 0.6875rem;
+      }
+
+      .blueprint-tabs {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .tab-pill {
+        padding: 0.4rem 0.5rem;
+        font-size: 0.75rem;
+        text-align: center;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .showcase-stage {
+        border-radius: 16px;
+        padding: 0.5rem;
+      }
+
+      .trace-callout {
+        flex-direction: column;
+        align-items: flex-start;
+      }
+
+      .trace-copy {
+        min-inline-size: 0;
+      }
+
+      .telemetry-pills {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 0.375rem;
+      }
+
+      .tele-pill {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.1rem;
+        padding: 0.4375rem 0.5625rem;
+        border-radius: 12px;
+      }
+
+      .tele-label {
+        font-size: 0.65rem;
+      }
+
+      .tele-value {
+        font-size: 0.72rem;
+      }
+
+      .blueprint-row {
+        padding: 0.75rem 0.875rem;
+        gap: 0.5rem;
+      }
+
+      .footer-bar {
+        flex-direction: column;
+        text-align: center;
+        padding: 1rem 0.875rem;
       }
     }
   `,

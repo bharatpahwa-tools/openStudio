@@ -92,9 +92,11 @@ describe('StudioStore', () => {
 
   it('navigates between landing view and simulator scenarios cleanly', () => {
     expect(store.activeView()).toBe('landing');
+    expect(store.theme()).toBe('dark');
 
     store.launchSimulator('url-shortener');
     expect(store.activeView()).toBe('studio');
+    expect(store.theme()).toBe('light');
     expect(store.activeScenario()).toBe('url-shortener');
 
     const evalResult = store.evaluateLocally();
@@ -102,6 +104,7 @@ describe('StudioStore', () => {
 
     store.goHome();
     expect(store.activeView()).toBe('landing');
+    expect(store.theme()).toBe('dark');
   });
 
   it('supports extended nodes like CDN, NoSQL, and Search in simulation', () => {

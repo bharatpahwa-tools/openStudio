@@ -172,8 +172,12 @@ export class StudioStore {
   readonly evaluationResult = signal<MockEvaluationResult | null>(null);
   readonly liveAnnouncement = signal<string>('');
 
-  // Collapsible workspace layout state
-  readonly theme = signal<'light' | 'dark'>('light');
+  // Per-view theme defaults: Dark on Landing Page, Light on Canvas Studio
+  readonly landingTheme = signal<'light' | 'dark'>('dark');
+  readonly studioTheme = signal<'light' | 'dark'>('light');
+  readonly theme = computed<'light' | 'dark'>(() =>
+    this.activeView() === 'landing' ? this.landingTheme() : this.studioTheme(),
+  );
   readonly leftPanelOpen = signal<boolean>(true);
   readonly rightPanelOpen = signal<boolean>(true);
   readonly topBarOpen = signal<boolean>(true);
@@ -298,6 +302,11 @@ export class StudioStore {
   constructor() {
     this.bootstrapSessions();
     this.hydrateFromUrlHash();
+    this.applyDocumentTheme(this.theme());
+
+    effect(() => {
+      this.applyDocumentTheme(this.theme());
+    });
 
     effect(() => {
       const activeId = this.activeSessionId();
@@ -859,16 +868,20 @@ export class StudioStore {
   }
 
   toggleTheme(): void {
-    const next = this.theme() === 'light' ? 'dark' : 'light';
-    this.theme.set(next);
-    if (typeof document !== 'undefined') {
-      if (next === 'dark') {
-        document.documentElement.setAttribute('data-theme', 'dark');
-      } else {
-        document.documentElement.removeAttribute('data-theme');
-      }
-    }
+    const targetSignal = this.activeView() === 'landing' ? this.landingTheme : this.studioTheme;
+    const next = targetSignal() === 'light' ? 'dark' : 'light';
+    targetSignal.set(next);
+    this.applyDocumentTheme(next);
     this.announce(`Switched to ${next} theme.`);
+  }
+
+  private applyDocumentTheme(theme: 'light' | 'dark'): void {
+    if (typeof document === 'undefined') return;
+    if (theme === 'dark') {
+      document.documentElement.setAttribute('data-theme', 'dark');
+    } else {
+      document.documentElement.removeAttribute('data-theme');
+    }
   }
 
   toggleLeftPanel(open?: boolean): void {
