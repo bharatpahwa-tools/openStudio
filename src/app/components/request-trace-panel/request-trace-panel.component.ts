@@ -143,14 +143,13 @@ import { StudioStore } from '../../state/studio.store';
       min-block-size: 0;
       padding: 0.75rem;
       overflow: hidden;
-      border: 1px solid var(--border-subtle);
+      border: 1px solid transparent;
       border-radius: 18px;
       background:
         var(--glass-bg) padding-box,
         var(--glass-rim) border-box;
-      backdrop-filter: blur(24px) saturate(180%);
-      -webkit-backdrop-filter: blur(24px) saturate(180%);
-      box-shadow: 0 18px 50px rgb(0 0 0 / 0.18);
+      backdrop-filter: blur(24px) saturate(190%);
+      -webkit-backdrop-filter: blur(24px) saturate(190%);
     }
 
     .trace-header {

@@ -416,11 +416,13 @@ type BlueprintTab = 'api' | 'data';
       inline-size: min(920px, calc(100dvw - 2rem));
       max-block-size: calc(100dvh - 2rem);
       padding: 0;
-      border: 1px solid var(--border-strong);
+      border: 1px solid transparent;
       border-radius: 24px;
-      background: color-mix(in oklab, var(--surface-panel) 90%, transparent);
-      backdrop-filter: blur(24px) saturate(180%);
-      -webkit-backdrop-filter: blur(24px) saturate(180%);
+      background:
+        var(--glass-bg) padding-box,
+        var(--glass-rim-strong) border-box;
+      backdrop-filter: blur(26px) saturate(195%);
+      -webkit-backdrop-filter: blur(26px) saturate(195%);
       color: var(--text-primary);
       overflow: hidden;
     }
@@ -713,7 +715,7 @@ type BlueprintTab = 'api' | 'data';
       block-size: 0.5rem;
       border-radius: 3px;
       background: var(--accent);
-      box-shadow: 0 0 0 3px var(--accent-tonal);
+      outline: 3px solid var(--accent-tonal);
     }
 
     .entity-dot.large {

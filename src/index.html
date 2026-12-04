@@ -2,19 +2,131 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>openStudio — Open System Design Simulator</title>
+  <title>scalecanvas — Open System Design Whiteboard &amp; Traffic Simulator</title>
   <base href="/">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta
+    name="description"
+    content="scalecanvas is a browser-native, zero-login system design playground and architecture simulator. Wire distributed topologies, sweep live RPS traffic, trace single requests hop-by-hop, design APIs and data schemas, model cloud TCO, and export watermarked PDF reports."
+  >
+  <meta
+    name="keywords"
+    content="system design whiteboard, architecture simulator, request trace simulator, distributed systems diagram, system design interview tool, API contract planner, cloud cost estimator, watermarked architecture PDF export, scalecanvas"
+  >
+  <meta name="author" content="Bharat Pahwa">
+  <meta name="application-name" content="scalecanvas">
+  <meta
+    name="robots"
+    content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1"
+  >
+  <meta
+    name="googlebot"
+    content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1"
+  >
   <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f4f6fb">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#06080f">
+
+  <!-- Open Graph / Social Previews -->
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://scale-canvas.vercel.app/">
+  <meta property="og:site_name" content="scalecanvas">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:title" content="scalecanvas — Open System Design Whiteboard &amp; Simulator">
+  <meta
+    property="og:description"
+    content="Design distributed architectures, step single requests hop-by-hop, simulate traffic surges &amp; node chaos, document APIs &amp; schemas, and export B2B reports directly in your browser with zero login."
+  >
+  <meta property="og:image" content="https://scale-canvas.vercel.app/og-card.svg">
+  <meta property="og:image:type" content="image/svg+xml">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="scalecanvas live system design canvas preview">
+
+  <!-- Twitter / X Cards -->
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="scalecanvas — Open System Design Whiteboard &amp; Simulator">
+  <meta
+    name="twitter:description"
+    content="Zero-login system design canvas with live RPS load sweep, single-request hop tracing, interview round timer, API &amp; schema editor, and branded PDF export."
+  >
+  <meta name="twitter:image" content="https://scale-canvas.vercel.app/og-card.svg">
+
+  <!-- Icons & Manifest -->
+  <link rel="icon" type="image/x-icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="shortcut icon" href="/favicon.ico">
+  <link rel="apple-touch-icon" href="/favicon.svg">
+  <link rel="manifest" href="/site.webmanifest">
+
+  <!-- Indexing & AI-Readable Discovery -->
+  <link rel="canonical" href="https://scale-canvas.vercel.app/">
+  <link rel="sitemap" type="application/xml" title="Sitemap" href="/sitemap.xml">
+  <link rel="alternate" type="text/plain" title="LLMs Context" href="/llms.txt">
+
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"
     rel="stylesheet"
   >
-  <link rel="icon" type="image/x-icon" href="favicon.ico">
+
+  <!-- Structured Data for Search Engines & AI Agents -->
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "WebApplication",
+      "name": "scalecanvas",
+      "alternateName": "scalecanvas System Design Simulator",
+      "url": "https://scale-canvas.vercel.app/",
+      "description": "Browser-native, zero-login system design playground for wiring cloud topologies, simulating 500–35,000 req/s traffic and node failover chaos, tracing single requests hop-by-hop, documenting API contracts and data entities, running interview rounds, modeling cloud TCO, and exporting watermarked PDF reports.",
+      "applicationCategory": "DeveloperApplication",
+      "operatingSystem": "Any (Web Browser)",
+      "browserRequirements": "Requires modern web browser with JavaScript enabled",
+      "isAccessibleForFree": true,
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "USD"
+      },
+      "author": {
+        "@type": "Person",
+        "name": "Bharat Pahwa"
+      },
+      "featureList": [
+        "16 cloud and distributed systems architecture blocks with dot-to-dot typed connections",
+        "Multi-session tabs with isolated workspaces and local persistence",
+        "Live traffic load sweep from 500 to 35,000 req/s and one-click Chaos node outage simulation",
+        "Single-request hop-by-hop tracer with cache-hit/cache-miss and manual branch overrides",
+        "Interview Round simulator with timer and Functional/Non-Functional requirements checklist",
+        "API Contracts and Data Entity schema planner with Markdown export",
+        "Capacity planning estimator and Managed Cloud vs Hybrid vs Bare Metal monthly cost comparison",
+        "Watermarked B2B export for PDF, HTML, SVG, PNG, Mermaid, JSON, and WebM recordings"
+      ]
+    }
+  </script>
 </head>
 <body>
   <app-root></app-root>
+  <noscript>
+    <main style="max-width: 780px; margin: 2rem auto; padding: 1.5rem; font-family: system-ui, sans-serif; line-height: 1.6;">
+      <h1>scalecanvas — Open System Design Whiteboard &amp; Simulator</h1>
+      <p>
+        Developed by Bharat Pahwa. scalecanvas is a zero-login, browser-native system design playground built for technical interviews, architecture reviews, and B2B engineering reports.
+      </p>
+      <h2>Core Capabilities</h2>
+      <ul>
+        <li>Visual canvas with 16 cloud components, typed connections, auto-layout, zoom, minimap, and multi-session workspace tabs.</li>
+        <li>Live traffic load testing (500–35,000 req/s), queue depth calculation, and one-click node failure chaos injection.</li>
+        <li>Step-by-step single-request tracer with edge conditions and branch overrides.</li>
+        <li>Interview Round mode with timer and Functional / Non-Functional requirements tracking.</li>
+        <li>API endpoint contracts and relational data entity modeling with Markdown and HTML/PDF export.</li>
+        <li>Capacity calculator, cloud infrastructure TCO modeling, and branded watermarked reports (PDF, HTML, SVG, PNG, Mermaid).</li>
+      </ul>
+      <h2>Built-in Architecture Blueprints</h2>
+      <p>Ticket Booking, URL Shortener, Real-Time Chat, Video Streaming, E-Commerce Platform, and Event Observability Mesh.</p>
+      <p>JavaScript is required to run the interactive canvas simulator. AI &amp; machine-readable summary available at <a href="/llms.txt">/llms.txt</a>.</p>
+    </main>
+  </noscript>
 </body>
 </html>

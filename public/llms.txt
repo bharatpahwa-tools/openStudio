@@ -1,0 +1,30 @@
+# scalecanvas
+
+> Browser-native, zero-login system design playground, live distributed traffic simulator, single-request hop tracer, interview round workbook, and watermarked B2B architecture report exporter. Live at https://scale-canvas.vercel.app/ · Developed by Bharat Pahwa.
+
+## What scalecanvas Does
+
+scalecanvas brings together visual diagramming (Excalidraw-style open canvas) and instant utility engineering exports (iLovePDF-style practicality) inside a pure client-side Angular web application:
+
+- **Zero Login, Browser-Native**: Opens immediately in the browser with no sign-up, account wall, or server lock-in; sessions persist locally in the browser (`localStorage`) and export cleanly as portable JSON.
+- **Interactive System Design Canvas**: Drag 16 cloud infrastructure block types (CDN, WAF, Rate Limiter, API Gateway, Load Balancer, Auth Service, App Server, Worker, Redis Cache, SQL, NoSQL, Object Storage, Search Index, Message Queue, Pub/Sub, Notification) and connect dot-to-dot typed edges (`Sync HTTP`, `gRPC`, `WebSocket`, `Async Queue`).
+- **Live Traffic & Chaos Failover Simulation**: Sweep target throughput from 500 to 35,000 req/s across Normal, Peak, and Surge profiles, inspect per-node utilization, P95 latency, queue backlog, error rate, and toggle one-click Chaos node outages.
+- **Single-Request Hop Tracer**: Step through a single request hop-by-hop across the graph, inspect branch conditions (`cache-hit`, `cache-miss`, `on-pass`, `on-fail`), override branches manually, and view cumulative latency.
+- **Interview Round Mode & FR/NFR Checklist**: Switch on timed system design round mode alongside a dedicated Functional and Non-Functional Requirements drawer.
+- **API Contracts & Data Schema Drawer**: Define REST/WebSocket endpoints linked to canvas services plus entity fields, primary keys, nullability, relationships, and export everything as Markdown or an HTML/PDF report.
+- **Capacity & Infrastructure Cost Modeling**: Compute RPS, peak burst, bandwidth, storage, and compare Managed Cloud vs Hybrid vs Bare Metal monthly cost estimates.
+- **Watermarked B2B Export**: Customize company branding, logo, confidential watermark stamp, Architecture Decision Records (ADR), TCO summary, and export PDF, HTML, SVG, PNG, Mermaid, JSON, or animated WebM recordings.
+
+## Built-in Reference Blueprints
+
+- Ticket Booking (high-contention ACID locks + Kafka checkout)
+- URL Shortener (read-heavy global edge CDN + Redis cache)
+- Real-Time Chat (stateful WebSocket fleet + Pub/Sub fan-out + NoSQL)
+- Video Streaming (HLS edge PoPs + DRM gateway + FFmpeg + S3 pipeline)
+- E-Commerce Platform (storefront CDN + OpenSearch + transactional checkout outbox)
+- Event Observability Mesh (anycast OTLP ingest + Kafka + time-series TSDB + Parquet S3)
+
+## Machine-Readable Documentation
+
+- Full technical breakdown: /llms-full.txt
+- Search engine sitemap: /sitemap.xml

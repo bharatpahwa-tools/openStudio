@@ -1,0 +1,31 @@
+# scalecanvas — Full Technical Specification for AI Agents
+
+Author: Bharat Pahwa
+License / Access: Open browser-native tool, zero authentication required, runs completely client-side.
+
+## Core Capabilities
+
+### 1. Visual Architecture Canvas
+- **16 Cloud & System Node Categories**:
+  - Edge & Traffic: `client`, `cdn`, `waf`, `rate-limiter`, `load-balancer`, `api-gateway`
+  - Compute & Services: `auth-service`, `app-server`, `worker`
+  - Caching & Messaging: `redis`, `message-queue`, `pubsub`, `notification`
+  - Data & Search: `sql-db`, `nosql-db`, `object-storage`, `search-index`
+- **Multi-Session Tabs**: Maintain multiple independent architecture workspaces simultaneously with create, rename, duplicate, switch, and delete controls.
+- **Canvas Ergonomics**: 4 directional port handles per node, Bezier wires with directional flow animation, zoom/pan controls, minimap navigator, undo/redo history, edge-splice insertion, and deterministic Auto Layout.
+
+### 2. Simulation & Request Tracing Engine
+- **Load Profiles**: Custom RPS slider (500–35,000 req/s) and presets (`normal`, `peak`, `surge` / `flash-sale`).
+- **Node Telemetry**: Computes incoming RPS, read/write split, effective capacity, utilization %, estimated latency (ms), queue depth, and health state (`healthy`, `elevated`, `overloaded`, `offline`).
+- **One-Click Chaos Engineering**: Any node can be marked failed (`isFailed`) to recalculate cascading overload, packet drops, and alternative paths live.
+- **Single-Request Trace**: Deterministic/configurable request walker that starts at Client / root entry, follows `always`, `cache-hit`, `cache-miss`, `on-pass`, and `on-fail` edges, supports manual per-node branch overrides, and steps forward/backward through hops.
+
+### 3. Requirements, API Contracts & Data Modeling
+- **Requirements Drawer & Round Simulator**: Tracks Functional Requirements (FR) and Non-Functional Requirements (NFR) checklist completion and readiness percentage alongside a countdown timer.
+- **API Contracts (`ApiEndpoint`)**: Method (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `WS`), path, auth level (`public`, `user`, `service`, `admin`), mapped service node, request/response shapes, and status codes.
+- **Data Entities (`DataEntity`)**: Fields with types, primary key (`PK`) and nullable flags, plus `1:1`, `1:N`, `N:1`, `N:M` relationships across entities.
+
+### 4. Capacity Planning, Infra Costing & Reporting
+- **Capacity Estimator**: DAU, daily requests per user, read/write ratio, payload size, and retention drive peak RPS, storage footprint, and bandwidth projections; one-click sync to load simulator.
+- **Infrastructure TCO**: Compares `cloud-managed`, `hybrid`, and `bare-metal` profiles with unit-rate breakdowns and monthly dollar totals.
+- **Exports**: Branded printable PDF report, standalone HTML report, animated SVG, high-res PNG, Mermaid diagram code, JSON workspace save/import, Markdown API & Data spec copy, and WebM canvas recording.

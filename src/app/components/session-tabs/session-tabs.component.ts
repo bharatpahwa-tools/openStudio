@@ -193,7 +193,6 @@ const SCENARIO_LABELS: Record<SampleScenarioId, string> = {
       background: var(--surface-elevated);
       border-color: var(--border-strong);
       color: var(--text-primary);
-      box-shadow: inset 0 0 0 1px var(--border-subtle);
     }
 
     .session-dot {
@@ -206,7 +205,7 @@ const SCENARIO_LABELS: Record<SampleScenarioId, string> = {
 
     .session-tab.active .session-dot {
       background: var(--status-ok);
-      box-shadow: 0 0 0 3px var(--status-ok-bg);
+      outline: 3px solid var(--status-ok-bg);
     }
 
     .session-text {

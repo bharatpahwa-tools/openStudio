@@ -11,8 +11,8 @@ import { StudioStore } from '../../state/studio.store';
         <button
           type="button"
           class="brand-home-btn"
-          title="Back to openStudio Home"
-          aria-label="Back to openStudio landing page"
+          title="Back to scalecanvas Home"
+          aria-label="Back to scalecanvas landing page"
           (click)="store.goHome()"
         >
           <span class="brand-mark" aria-hidden="true">
@@ -47,7 +47,7 @@ import { StudioStore } from '../../state/studio.store';
               <path d="M6.5 10v2.5h11V10M12 12.5V14" stroke="currentColor" stroke-width="1.75" />
             </svg>
           </span>
-          <span class="brand-title">openStudio</span>
+          <span class="brand-title">scalecanvas</span>
         </button>
         <span class="open-badge">Open · No Login</span>
 

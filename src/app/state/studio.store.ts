@@ -453,7 +453,7 @@ export class StudioStore {
   private buildDefaultBranding(): ProjectBranding {
     return {
       projectTitle: 'High-Concurrency Ticket Booking Architecture',
-      companyName: 'openStudio Enterprise Systems',
+      companyName: 'scalecanvas Enterprise Systems',
       author: 'Bharat Pahwa',
       clientName: '',
       slaTarget: '99.99% Availability · < 100ms P95',
@@ -1004,12 +1004,12 @@ export class StudioStore {
       this.loadScenario(scenario);
     }
     this.activeView.set('studio');
-    this.announce('Launched openStudio System Design Simulator.');
+    this.announce('Launched scalecanvas System Design Simulator.');
   }
 
   goHome(): void {
     this.activeView.set('landing');
-    this.announce('Returned to openStudio home page.');
+    this.announce('Returned to scalecanvas home page.');
   }
 
   getPaletteMeta(kind: NodeKind): PaletteItem {

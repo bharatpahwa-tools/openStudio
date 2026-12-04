@@ -1,0 +1,22 @@
+{
+  "name": "scalecanvas — Open System Design Simulator",
+  "short_name": "scalecanvas",
+  "description": "Browser-native system design whiteboard, live traffic & failover simulator, request tracer, API/data blueprint editor, and watermarked B2B report exporter.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#06080f",
+  "theme_color": "#0f172a",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/favicon.ico",
+      "sizes": "48x48",
+      "type": "image/x-icon"
+    }
+  ]
+}

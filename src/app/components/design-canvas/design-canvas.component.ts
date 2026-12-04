@@ -1062,8 +1062,7 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
 
     .edge-base.trace-path {
       stroke: var(--accent);
-      stroke-width: 3.25;
-      filter: drop-shadow(0 0 5px color-mix(in oklab, var(--accent) 65%, transparent));
+      stroke-width: 3.5;
     }
 
     .edge-base.trace-current {
@@ -1302,13 +1301,17 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
     }
 
     .arch-node.trace-visited {
-      box-shadow: 0 0 0 2px color-mix(in oklab, var(--accent) 45%, transparent);
+      outline: 2px solid color-mix(in oklab, var(--accent) 55%, transparent);
+      outline-offset: 2px;
     }
 
     .arch-node.trace-current {
-      box-shadow:
-        0 0 0 3px var(--accent),
-        0 0 24px color-mix(in oklab, var(--accent) 45%, transparent);
+      border-width: 2.25px;
+      background:
+        var(--glass-node-bg) padding-box,
+        linear-gradient(var(--accent), var(--accent)) border-box;
+      outline: 3px solid color-mix(in oklab, var(--accent) 75%, transparent);
+      outline-offset: 2px;
       @media (prefers-reduced-motion: no-preference) {
         animation: trace-glow 1.4s ease-in-out infinite;
       }
@@ -1818,14 +1821,12 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
     @keyframes trace-glow {
       0%,
       100% {
-        box-shadow:
-          0 0 0 3px var(--accent),
-          0 0 18px color-mix(in oklab, var(--accent) 35%, transparent);
+        outline-color: color-mix(in oklab, var(--accent) 45%, transparent);
+        outline-offset: 2px;
       }
       50% {
-        box-shadow:
-          0 0 0 3px var(--accent),
-          0 0 30px color-mix(in oklab, var(--accent) 65%, transparent);
+        outline-color: var(--accent);
+        outline-offset: 4px;
       }
     }
   `,

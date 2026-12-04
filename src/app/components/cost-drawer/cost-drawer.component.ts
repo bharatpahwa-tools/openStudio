@@ -191,11 +191,13 @@ import { StudioStore } from '../../state/studio.store';
       inline-size: min(840px, calc(100dvw - 2rem));
       max-block-size: calc(100dvh - 2rem);
       padding: 0;
-      border: 1px solid var(--border-strong);
+      border: 1px solid transparent;
       border-radius: 24px;
-      background: color-mix(in oklab, var(--surface-panel) 88%, transparent);
-      backdrop-filter: blur(24px) saturate(180%);
-      -webkit-backdrop-filter: blur(24px) saturate(180%);
+      background:
+        var(--glass-bg) padding-box,
+        var(--glass-rim-strong) border-box;
+      backdrop-filter: blur(26px) saturate(195%);
+      -webkit-backdrop-filter: blur(26px) saturate(195%);
       color: var(--text-primary);
     }
 

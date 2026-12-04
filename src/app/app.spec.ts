@@ -10,7 +10,7 @@ describe('App', () => {
     }).compileComponents();
   });
 
-  it('renders the openStudio landing website with attribution and launches the simulator', async () => {
+  it('renders the scalecanvas landing website with attribution and launches the simulator', async () => {
     const fixture = TestBed.createComponent(App);
     const store = TestBed.inject(StudioStore);
     await fixture.whenStable();
@@ -18,7 +18,7 @@ describe('App', () => {
 
     expect(store.activeView()).toBe('landing');
     expect(compiled.querySelector('app-landing-page')).toBeTruthy();
-    expect(compiled.textContent).toContain('openStudio');
+    expect(compiled.textContent).toContain('scalecanvas');
     expect(compiled.textContent).toContain('Developed by Bharat Pahwa');
 
     const launchBtn = compiled.querySelector('.hero-cta-row .cta-primary') as HTMLButtonElement;
@@ -68,7 +68,7 @@ describe('App', () => {
     expect(compiled.querySelector('.format-btn')?.textContent?.trim()).toBe('Auto Layout');
   });
 
-  it('returns to the openStudio landing website from the top bar brand button', async () => {
+  it('returns to the scalecanvas landing website from the top bar brand button', async () => {
     const fixture = TestBed.createComponent(App);
     const store = TestBed.inject(StudioStore);
     store.launchSimulator();
