@@ -1,28 +1,18 @@
 <aside class="round-panel" aria-label="System Design Round Simulator">
   <div class="round-header">
-    <div>
-      <span class="eyebrow">Round Simulator · Zero AI</span>
-      <h2 class="round-title">Round Timer</h2>
-    </div>
-    <div class="header-right-actions">
+    <h2 class="round-title">Round Timer</h2>
+    <div class="header-actions">
       <button
         type="button"
-        class="switch-inspector-btn"
+        class="subtle-link-btn"
         (click)="store.toggleRequirements(true)"
       >
         Requirements
       </button>
       <button
         type="button"
-        class="switch-inspector-btn"
-        (click)="store.toggleRoundMode(false); store.toggleRightPanel(true)"
-      >
-        Inspector
-      </button>
-      <button
-        type="button"
         class="close-btn"
-        aria-label="Close System Design Round simulator"
+        aria-label="Close Round Timer"
         (click)="store.toggleRoundMode(false)"
       >
         ×
@@ -30,7 +20,7 @@
     </div>
   </div>
 
-  <!-- Timer Card -->
+  <!-- Clean Timer Card -->
   <section class="timer-card" aria-label="Round countdown timer">
     <div class="timer-top">
       <div
@@ -53,82 +43,97 @@
         }
       </div>
     </div>
+
     <div class="timer-actions">
       <button type="button" class="timer-btn primary" (click)="store.toggleRoundTimer()">
-        {{ store.roundTimerRunning() ? 'Pause Timer' : 'Start Round' }}
+        {{ store.roundTimerRunning() ? 'Pause' : 'Start Round' }}
       </button>
       <button type="button" class="timer-btn" (click)="store.resetRoundTimer()">Reset</button>
     </div>
   </section>
 
-  <!-- Phase Stepper -->
-  <section class="phases-block" aria-label="Interview round phases">
-    <div class="phase-pills">
+  <!-- Clean Vertical Phase List -->
+  <section class="phases-section" aria-label="Interview round phases">
+    <span class="section-label">Milestones</span>
+    <div class="phase-list">
       @for (phase of phases; track phase.id) {
+        @let isActive = store.roundActivePhase() === phase.id;
+        @let isDone = store.roundActivePhase() > phase.id;
         <button
           type="button"
-          class="phase-pill"
-          [class.active]="store.roundActivePhase() === phase.id"
-          [class.done]="store.roundActivePhase() > phase.id"
+          class="phase-row"
+          [class.active]="isActive"
+          [class.done]="isDone"
           (click)="store.setRoundPhase(phase.id)"
         >
-          {{ phase.short }}
+          <span class="phase-num" aria-hidden="true">{{ isDone ? '✓' : phase.id + 1 }}</span>
+          <span class="phase-copy">
+            <span class="phase-name">{{ phase.label }}</span>
+            @if (isActive) {
+              <span class="phase-desc">{{ phase.title }}</span>
+            }
+          </span>
         </button>
       }
     </div>
-    <p class="phase-hint">{{ activePhaseTitle() }}</p>
   </section>
 
-  <!-- Live Deterministic Topology Gates -->
-  <section class="slo-gates" aria-label="Live topology SLO checks">
-    <div
-      class="gate-chip"
-      [class.ok]="store.telemetry().p95LatencyMs <= 120"
-      [class.warn]="store.telemetry().p95LatencyMs > 120"
-    >
-      <span>P95 Latency</span>
-      <strong>{{ store.telemetry().p95LatencyMs }}ms</strong>
-    </div>
-    <div
-      class="gate-chip"
-      [class.ok]="store.telemetry().errorRatePct === 0"
-      [class.danger]="store.telemetry().errorRatePct > 0"
-    >
-      <span>Errors</span>
-      <strong>{{ store.telemetry().errorRatePct }}%</strong>
-    </div>
-    <div
-      class="gate-chip"
-      [class.ok]="store.telemetry().spofCount === 0"
-      [class.warn]="store.telemetry().spofCount > 0"
-    >
-      <span>SPOFs</span>
-      <strong>{{ store.telemetry().spofCount }}</strong>
+  <!-- Minimal Live Checks -->
+  <section class="slo-section" aria-label="Live topology checks">
+    <span class="section-label">Live Health</span>
+    <div class="slo-gates">
+      <div class="gate-chip">
+        <span
+          class="gate-label"
+          ><i
+            class="status-dot"
+            [class.ok]="store.telemetry().p95LatencyMs <= 120"
+            [class.warn]="store.telemetry().p95LatencyMs > 120"
+          ></i
+          >P95</span
+        >
+        <strong>{{ store.telemetry().p95LatencyMs }}ms</strong>
+      </div>
+      <div class="gate-chip">
+        <span class="gate-label"
+          ><i
+            class="status-dot"
+            [class.ok]="store.telemetry().errorRatePct === 0"
+            [class.danger]="store.telemetry().errorRatePct > 0"
+          ></i
+          >Errors</span
+        >
+        <strong>{{ store.telemetry().errorRatePct }}%</strong>
+      </div>
+      <div class="gate-chip">
+        <span class="gate-label"
+          ><i
+            class="status-dot"
+            [class.ok]="store.telemetry().spofCount === 0"
+            [class.warn]="store.telemetry().spofCount > 0"
+          ></i
+          >SPOFs</span
+        >
+        <strong>{{ store.telemetry().spofCount }}</strong>
+      </div>
     </div>
   </section>
 
-  <!-- Round Progress + Actions Footer -->
+  <!-- Readiness + Clean Primary Action -->
   <div class="round-footer">
     <div class="readiness-row">
-      <span>Round Readiness</span>
-      <strong
-        >{{ store.roundReadiness().checked }}/{{ store.roundReadiness().total }} ({{
-          store.roundReadiness().pct
-        }}%)</strong
-      >
+      <span>Readiness</span>
+      <strong>{{ store.roundReadiness().pct }}%</strong>
     </div>
     <div class="readiness-track" aria-hidden="true">
       <div class="readiness-fill" [style.width.%]="store.roundReadiness().pct"></div>
     </div>
     <div class="footer-btns">
-      <button type="button" class="foot-btn" (click)="store.toggleCapacityDrawer(true)">
-        Capacity
-      </button>
       <button type="button" class="foot-btn" (click)="store.setLoadProfile('flash-sale')">
-        Stress Spike
+        Test Spike
       </button>
       <button type="button" class="foot-btn primary" (click)="store.evaluateLocally()">
-        Scorecard
+        Run Scorecard
       </button>
     </div>
   </div>

@@ -30,23 +30,23 @@
       <app-node-inspector />
     }
   </main>
+</div>
 
-  <app-evaluation-dialog />
-  <app-capacity-drawer />
-  @defer {
-    <app-charts-drawer />
-  }
-  @defer {
-    <app-node-guide-dialog />
-  }
-  <app-cost-drawer />
-  @defer {
-    <app-backend-design-drawer />
-  }
-  <app-snapshots-drawer />
-  <app-export-dialog />
+<app-evaluation-dialog />
+<app-capacity-drawer />
+@defer {
+  <app-charts-drawer />
+}
+@defer {
+  <app-node-guide-dialog />
+}
+<app-cost-drawer />
+@defer {
+  <app-backend-design-drawer />
+}
+<app-snapshots-drawer />
+<app-export-dialog />
 
-  <div class="visually-hidden" aria-live="polite" aria-atomic="true">
-    {{ store.liveAnnouncement() }}
-  </div>
+<div class="visually-hidden" aria-live="polite" aria-atomic="true">
+  {{ store.liveAnnouncement() }}
 </div>

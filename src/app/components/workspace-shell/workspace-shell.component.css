@@ -1,8 +1,15 @@
+:host {
+  display: block;
+  inline-size: 100%;
+  block-size: 100dvh;
+}
+
 .studio-layout {
   display: grid;
-  grid-template-rows: auto auto 1fr;
-  gap: 0.5rem;
-  padding: 0.5rem;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  gap: 0.4375rem;
+  padding: 0.4375rem;
+  inline-size: 100%;
   block-size: 100dvh;
   min-block-size: 0;
   overflow: hidden;
@@ -10,7 +17,7 @@
 }
 
 .studio-layout.header-collapsed {
-  grid-template-rows: 1fr;
+  grid-template-rows: minmax(0, 1fr);
 }
 
 .studio-workspace {
@@ -50,6 +57,11 @@
 }
 
 @media (max-width: 960px) {
+  :host {
+    block-size: auto;
+    min-block-size: 100dvh;
+  }
+
   .studio-layout,
   .studio-layout.header-collapsed {
     grid-template-rows: auto;
