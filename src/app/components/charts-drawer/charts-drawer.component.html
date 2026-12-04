@@ -1,0 +1,374 @@
+<dialog
+  #chartsDialog
+  class="charts-dialog"
+  closedby="any"
+  aria-labelledby="charts-dialog-title"
+  (close)="onNativeClose()"
+>
+  <div class="dialog-shell">
+    <header class="dialog-header">
+      <div>
+        <span class="eyebrow">Request Telemetry &amp; Load Curves</span>
+        <h1 id="charts-dialog-title" class="dialog-title">Request Analytics &amp; Graphs</h1>
+        <p class="dialog-sub">
+          Live sweep from 500 to 35,000 req/s reflecting replicas, cache hits, edge multipliers, and chaos states.
+        </p>
+      </div>
+      <div class="header-actions">
+        <button type="button" class="ghost-btn" (click)="store.clearTelemetryHistory()">
+          Reset Timeline
+        </button>
+        <button type="button" class="close-btn" (click)="store.toggleChartsDrawer(false)">
+          Close
+        </button>
+      </div>
+    </header>
+
+    <!-- Live KPI Strip -->
+    <div class="kpi-strip">
+      <div class="kpi-card">
+        <span>Target Load</span>
+        <strong>{{ store.targetRps().toLocaleString() }} req/s</strong>
+      </div>
+      <div class="kpi-card">
+        <span>Served Throughput</span>
+        <strong>{{ store.telemetry().deliveredRps.toLocaleString() }} req/s</strong>
+      </div>
+      <div class="kpi-card">
+        <span>P95 Latency</span>
+        <strong>{{ store.telemetry().p95LatencyMs }} ms</strong>
+      </div>
+      <div class="kpi-card" [class.kpi-danger]="store.telemetry().errorRatePct > 0">
+        <span>Error Rate</span>
+        <strong>{{ store.telemetry().errorRatePct }}%</strong>
+      </div>
+      <div class="kpi-card" [class.kpi-warn]="saturationRps() !== null">
+        <span>Saturation Point</span>
+        <strong>
+          @if (saturationRps(); as sat) {
+            {{ formatRps(sat) }} req/s
+          } @else {
+            &gt;35k req/s
+          }
+        </strong>
+      </div>
+    </div>
+
+    <!-- 2x2 Interactive Charts Grid -->
+    <div class="charts-grid">
+      <!-- Chart 1: Throughput vs Dropped RPS Curve -->
+      <section class="chart-card" aria-labelledby="chart-throughput-title">
+        <div class="chart-head">
+          <div>
+            <h2 id="chart-throughput-title">Throughput vs Dropped RPS</h2>
+            <p class="chart-caption">Click any point to test that traffic level</p>
+          </div>
+          <div class="chart-legend">
+            <span class="legend-item ok">Served</span>
+            <span class="legend-item err">Dropped</span>
+          </div>
+        </div>
+
+        <svg
+          class="chart-svg"
+          [attr.viewBox]="'0 0 ' + svgW + ' ' + svgH"
+          role="img"
+          aria-label="Throughput and dropped requests curve across load sweep"
+        >
+          <defs>
+            <linearGradient id="chartServedFill" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#22c55e" stop-opacity="0.28" />
+              <stop offset="100%" stop-color="#22c55e" stop-opacity="0.02" />
+            </linearGradient>
+            <linearGradient id="chartDropFill" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#ef4444" stop-opacity="0.24" />
+              <stop offset="100%" stop-color="#ef4444" stop-opacity="0.02" />
+            </linearGradient>
+          </defs>
+
+          <!-- Grid lines -->
+          @for (frac of [0, 0.25, 0.5, 0.75, 1]; track frac) {
+            @let gy = padT + plotH * (1 - frac);
+            <line
+              class="grid-line"
+              [attr.x1]="padL"
+              [attr.y1]="gy"
+              [attr.x2]="padL + plotW"
+              [attr.y2]="gy"
+            />
+            <text class="axis-label" [attr.x]="padL - 6" [attr.y]="gy + 3" text-anchor="end">
+              {{ formatRps(maxSweepRps() * frac) }}
+            </text>
+          }
+
+          <!-- Current RPS vertical marker -->
+          <line
+            class="target-marker"
+            [attr.x1]="currentTargetX()"
+            [attr.y1]="padT"
+            [attr.x2]="currentTargetX()"
+            [attr.y2]="plotBottom"
+          />
+
+          <path [attr.d]="deliveredAreaPath()" fill="url(#chartServedFill)" />
+          <path [attr.d]="droppedAreaPath()" fill="url(#chartDropFill)" />
+          <path class="line-served" [attr.d]="deliveredLinePath()" fill="none" />
+          <path class="line-dropped" [attr.d]="droppedLinePath()" fill="none" />
+
+          @for (pt of plotPoints(); track pt.point.rps; let idx = $index) {
+            @if (idx % 3 === 0 || idx === plotPoints().length - 1) {
+              <text
+                class="axis-label"
+                [attr.x]="pt.x"
+                [attr.y]="plotBottom + 16"
+                text-anchor="middle"
+              >
+                {{ formatRps(pt.point.rps) }}
+              </text>
+            }
+            <circle
+              class="point-dot ok"
+              [class.active]="hoveredIndex() === idx || pt.point.rps === store.targetRps()"
+              [attr.cx]="pt.x"
+              [attr.cy]="pt.yDelivered"
+              r="3.8"
+              (mouseenter)="hoveredIndex.set(idx)"
+              (mouseleave)="hoveredIndex.set(null)"
+              (click)="applyRpsPoint(pt.point.rps)"
+            />
+            @if (pt.point.droppedRps > 0) {
+              <circle
+                class="point-dot err"
+                [attr.cx]="pt.x"
+                [attr.cy]="pt.yDropped"
+                r="3.2"
+                (mouseenter)="hoveredIndex.set(idx)"
+                (mouseleave)="hoveredIndex.set(null)"
+                (click)="applyRpsPoint(pt.point.rps)"
+              />
+            }
+          }
+        </svg>
+
+        @if (inspectedPoint(); as p) {
+          <div class="hover-readout">
+            <span><strong>{{ p.rps.toLocaleString() }}</strong> req/s load</span>
+            <span>Served: <strong>{{ p.deliveredRps.toLocaleString() }}</strong></span>
+            <span>Dropped: <strong>{{ p.droppedRps.toLocaleString() }}</strong></span>
+            <span>P95: <strong>{{ p.p95LatencyMs }}ms</strong></span>
+          </div>
+        } @else {
+          <div class="hover-readout muted">
+            Current target marker at <strong>{{ store.targetRps().toLocaleString() }} req/s</strong>. Hover or click points to inspect &amp; jump.
+          </div>
+        }
+      </section>
+
+      <!-- Chart 2: P95 Latency & Error Rate Curve -->
+      <section class="chart-card" aria-labelledby="chart-latency-title">
+        <div class="chart-head">
+          <div>
+            <h2 id="chart-latency-title">P95 Latency &amp; Error Rate</h2>
+            <p class="chart-caption">Queueing delay and drop percentage under burst</p>
+          </div>
+          <div class="chart-legend">
+            <span class="legend-item accent">P95 (ms)</span>
+            <span class="legend-item err">Err %</span>
+          </div>
+        </div>
+
+        <svg
+          class="chart-svg"
+          [attr.viewBox]="'0 0 ' + svgW + ' ' + svgH"
+          role="img"
+          aria-label="P95 latency and error rate curve across load sweep"
+        >
+          <defs>
+            <linearGradient id="chartLatFill" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#3b82f6" stop-opacity="0.28" />
+              <stop offset="100%" stop-color="#3b82f6" stop-opacity="0.02" />
+            </linearGradient>
+          </defs>
+
+          @for (frac of [0, 0.25, 0.5, 0.75, 1]; track frac) {
+            @let gy = padT + plotH * (1 - frac);
+            <line
+              class="grid-line"
+              [attr.x1]="padL"
+              [attr.y1]="gy"
+              [attr.x2]="padL + plotW"
+              [attr.y2]="gy"
+            />
+            <text class="axis-label" [attr.x]="padL - 6" [attr.y]="gy + 3" text-anchor="end">
+              {{ round(maxSweepLatency() * frac) }}ms
+            </text>
+          }
+
+          <line
+            class="target-marker"
+            [attr.x1]="currentTargetX()"
+            [attr.y1]="padT"
+            [attr.x2]="currentTargetX()"
+            [attr.y2]="plotBottom"
+          />
+
+          <!-- Error % vertical bars -->
+          @for (pt of plotPoints(); track pt.point.rps; let idx = $index) {
+            @if (pt.point.errorRatePct > 0) {
+              @let barH = plotBottom - pt.yError;
+              <rect
+                class="err-bar"
+                [attr.x]="pt.x - 6"
+                [attr.y]="pt.yError"
+                width="12"
+                [attr.height]="barH"
+                rx="3"
+              />
+            }
+          }
+
+          <path [attr.d]="latencyAreaPath()" fill="url(#chartLatFill)" />
+          <path class="line-latency" [attr.d]="latencyLinePath()" fill="none" />
+
+          @for (pt of plotPoints(); track pt.point.rps; let idx = $index) {
+            @if (idx % 3 === 0 || idx === plotPoints().length - 1) {
+              <text
+                class="axis-label"
+                [attr.x]="pt.x"
+                [attr.y]="plotBottom + 16"
+                text-anchor="middle"
+              >
+                {{ formatRps(pt.point.rps) }}
+              </text>
+            }
+            <circle
+              class="point-dot accent"
+              [class.active]="hoveredIndex() === idx || pt.point.rps === store.targetRps()"
+              [attr.cx]="pt.x"
+              [attr.cy]="pt.yLatency"
+              r="3.8"
+              (mouseenter)="hoveredIndex.set(idx)"
+              (mouseleave)="hoveredIndex.set(null)"
+              (click)="applyRpsPoint(pt.point.rps)"
+            />
+          }
+        </svg>
+
+        <div class="hover-readout muted">
+          @if (inspectedPoint(); as p) {
+            <span><strong>{{ p.rps.toLocaleString() }} req/s</strong> → P95 <strong>{{ p.p95LatencyMs }} ms</strong> · Error <strong>{{ p.errorRatePct }}%</strong> ({{ p.overloadedCount }} overloaded nodes)</span>
+          } @else {
+            <span>Shows latency inflection when nodes approach 100% capacity.</span>
+          }
+        </div>
+      </section>
+
+      <!-- Chart 3: Live Session Timeline + Protocol Mix -->
+      <section class="chart-card" aria-labelledby="chart-timeline-title">
+        <div class="chart-head">
+          <div>
+            <h2 id="chart-timeline-title">Session Request Timeline</h2>
+            <p class="chart-caption">Recent {{ timelineSparkline().samples.length }} load &amp; topology states</p>
+          </div>
+          <div class="chart-legend">
+            <span class="legend-item ok">Served</span>
+            <span class="legend-item accent">P95</span>
+          </div>
+        </div>
+
+        <svg
+          class="chart-svg compact"
+          [attr.viewBox]="'0 0 ' + svgW + ' ' + svgH"
+          role="img"
+          aria-label="Recent session telemetry history sparklines"
+        >
+          @for (frac of [0, 0.5, 1]; track frac) {
+            @let gy = padT + plotH * (1 - frac);
+            <line
+              class="grid-line"
+              [attr.x1]="padL"
+              [attr.y1]="gy"
+              [attr.x2]="padL + plotW"
+              [attr.y2]="gy"
+            />
+            <text class="axis-label" [attr.x]="padL - 6" [attr.y]="gy + 3" text-anchor="end">
+              {{ formatRps(timelineSparkline().maxRps * frac) }}
+            </text>
+          }
+
+          <path [attr.d]="timelineSparkline().servedArea" fill="url(#chartServedFill)" />
+          <path class="line-target" [attr.d]="timelineSparkline().targetPath" fill="none" />
+          <path class="line-served" [attr.d]="timelineSparkline().servedPath" fill="none" />
+          <path class="line-latency" [attr.d]="timelineSparkline().latencyPath" fill="none" />
+
+          @for (c of timelineSparkline().coords; track c.sample.seq) {
+            <circle class="point-dot ok" [attr.cx]="c.x" [attr.cy]="c.yServed" r="3" />
+          }
+        </svg>
+
+        <div class="protocol-mix">
+          <div class="mix-head">Edge Traffic by Protocol</div>
+          @if (protocolMix().length === 0) {
+            <p class="empty-inline">Connect nodes on the canvas to inspect protocol traffic share.</p>
+          } @else {
+            <div class="mix-bars">
+              @for (item of protocolMix(); track item.id) {
+                <div class="mix-row">
+                  <div class="mix-labels">
+                    <span>{{ item.label }} <small>({{ item.edgeCount }})</small></span>
+                    <strong>{{ formatRps(item.totalRps) }}/s · {{ item.pct }}%</strong>
+                  </div>
+                  <div class="bar-track">
+                    <div class="bar-fill accent" [style.width.%]="Math.max(item.totalRps > 0 ? 4 : 0, item.pct)"></div>
+                  </div>
+                </div>
+              }
+            </div>
+          }
+        </div>
+      </section>
+
+      <!-- Chart 4: Per-Node Utilization & Bottleneck Ranking -->
+      <section class="chart-card" aria-labelledby="chart-nodes-title">
+        <div class="chart-head">
+          <div>
+            <h2 id="chart-nodes-title">Node Load &amp; Bottlenecks</h2>
+            <p class="chart-caption">Click any bar to inspect or scale that component</p>
+          </div>
+          <span class="node-count-chip">{{ rankedNodeBars().length }} nodes</span>
+        </div>
+
+        @if (rankedNodeBars().length === 0) {
+          <p class="empty-inline">No nodes on the canvas yet.</p>
+        } @else {
+          <ul class="node-bars-list">
+            @for (bar of rankedNodeBars(); track bar.nodeId) {
+              <li>
+                <button type="button" class="node-bar-btn" (click)="focusNodeFromChart(bar.nodeId)">
+                  <div class="node-bar-top">
+                    <span class="node-bar-name">
+                      <strong>{{ bar.label }}</strong>
+                      <small>{{ bar.serviceName }}</small>
+                    </span>
+                    <span class="node-bar-metrics">
+                      {{ formatRps(bar.incomingRps) }} / {{ formatRps(bar.maxCapacityRps) }} req/s
+                      · <strong>{{ bar.status === 'offline' ? 'OFFLINE' : bar.utilizationPct + '%' }}</strong>
+                      · {{ bar.latencyMs }}ms
+                    </span>
+                  </div>
+                  <div class="bar-track">
+                    <div
+                      class="bar-fill"
+                      [class]="'fill-' + bar.status"
+                      [style.width.%]="bar.status === 'offline' ? 100 : Math.min(100, bar.utilizationPct)"
+                    ></div>
+                  </div>
+                </button>
+              </li>
+            }
+          </ul>
+        }
+      </section>
+    </div>
+  </div>
+</dialog>

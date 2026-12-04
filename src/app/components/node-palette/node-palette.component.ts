@@ -54,4 +54,9 @@ export class NodePaletteComponent {
     event.dataTransfer.setData('application/x-sysdesign-node-kind', item.kind);
     event.dataTransfer.effectAllowed = 'copy';
   }
+
+  protected openLearnMore(kind: NodeKind, event?: Event): void {
+    event?.stopPropagation();
+    this.store.openLearnMore(kind);
+  }
 }

@@ -80,6 +80,14 @@
         </div>
         <button
           type="button"
+          class="trace-request-btn"
+          [class.active]="store.chartsDrawerOpen()"
+          (click)="store.toggleChartsDrawer()"
+        >
+          Charts
+        </button>
+        <button
+          type="button"
           class="bar-collapse-btn"
           aria-label="Collapse telemetry bar"
           (click)="store.toggleTelemetryBar(false)"
@@ -219,7 +227,17 @@
           </defs>
 
           @for (item of renderedEdges(); track item.edge.id) {
-            <g class="edge-group">
+            <g
+              class="edge-group"
+              [class.hover-connected]="
+                hoveredNodeId() === item.edge.sourceId || hoveredNodeId() === item.edge.targetId
+              "
+              [class.hover-dimmed]="
+                hoveredNodeId() !== null &&
+                hoveredNodeId() !== item.edge.sourceId &&
+                hoveredNodeId() !== item.edge.targetId
+              "
+            >
               <path
                 [attr.d]="item.path"
                 class="edge-hit"
@@ -334,10 +352,14 @@
         @for (node of store.nodes(); track node.id) {
           @let metric = getNodeMetric(node.id);
           @let svc = store.resolveNodeService(node);
+          @let isHovered = hoveredNodeId() === node.id;
+          @let isHoverNeighbor = hoveredConnectedNodeIds().has(node.id);
           <article
             class="arch-node"
             [class.selected]="store.selectedNodeId() === node.id"
             [class.dragging]="draggingNodeId() === node.id"
+            [class.hover-active]="isHovered"
+            [class.hover-neighbor]="isHoverNeighbor"
             [class.status-elevated]="metric.status === 'elevated'"
             [class.status-overloaded]="metric.status === 'overloaded'"
             [class.status-offline]="metric.status === 'offline'"
@@ -346,6 +368,8 @@
             [class.snap-target]="wireDraft()?.snappedTargetId === node.id"
             [style.left.px]="node.x"
             [style.top.px]="node.y"
+            (mouseenter)="onNodeMouseEnter(node.id)"
+            (mouseleave)="onNodeMouseLeave(node.id)"
             (click)="onNodeClick($event, node)"
           >
             @for (port of portSides; track port) {
@@ -388,6 +412,16 @@
               </button>
 
               <span class="replica-pill">{{ node.replicas }}x</span>
+              <button
+                type="button"
+                class="learn-dot-btn"
+                title="What it does &amp; Learn more"
+                [attr.aria-label]="'Learn more about ' + node.label"
+                (pointerdown)="$event.stopPropagation()"
+                (click)="onOpenLearnMore($event, node)"
+              >
+                i
+              </button>
               <button
                 type="button"
                 class="dup-dot-btn"

@@ -111,7 +111,18 @@ export class DesignCanvasComponent {
   protected readonly conditionLabel = (condition?: EdgeCondition): string =>
     edgeConditionLabel(condition);
   protected readonly draggingNodeId = signal<string | null>(null);
+  protected readonly hoveredNodeId = signal<string | null>(null);
   protected readonly wireDraft = signal<WireDraft | null>(null);
+  protected readonly hoveredConnectedNodeIds = computed(() => {
+    const targetId = this.hoveredNodeId();
+    const set = new Set<string>();
+    if (!targetId) return set;
+    for (const edge of this.store.edges()) {
+      if (edge.sourceId === targetId) set.add(edge.targetId);
+      if (edge.targetId === targetId) set.add(edge.sourceId);
+    }
+    return set;
+  });
   protected readonly zoom = signal<number>(1);
   protected readonly spliceEdgeId = signal<string | null>(null);
   protected readonly isSpaceHeld = signal<boolean>(false);
@@ -525,6 +536,23 @@ export class DesignCanvasComponent {
     this.store.duplicateNode(nodeId);
   }
 
+  protected onOpenLearnMore(event: MouseEvent, node: ArchNode): void {
+    event.stopPropagation();
+    this.hoveredNodeId.set(null);
+    this.store.openLearnMore(node.kind, node.id);
+  }
+
+  protected onNodeMouseEnter(nodeId: string): void {
+    if (this.draggingNodeId() || this.wireDraft()) return;
+    this.hoveredNodeId.set(nodeId);
+  }
+
+  protected onNodeMouseLeave(nodeId: string): void {
+    if (this.hoveredNodeId() === nodeId) {
+      this.hoveredNodeId.set(null);
+    }
+  }
+
   protected onCanvasDragOver(event: DragEvent): void {
     const types = event.dataTransfer?.types;
     if (types?.includes('application/x-sysdesign-node-kind') || types?.includes('Files')) {
@@ -554,6 +582,7 @@ export class DesignCanvasComponent {
     if (event.button !== 0) return;
     event.stopPropagation();
     event.preventDefault();
+    this.hoveredNodeId.set(null);
 
     const start = this.getPortCoords(node, port);
     this.wireDraft.set({
@@ -665,6 +694,7 @@ export class DesignCanvasComponent {
 
   protected onNodePointerDown(event: PointerEvent, node: ArchNode): void {
     if (event.button !== 0 || this.isSpaceHeld()) return;
+    this.hoveredNodeId.set(null);
     this.store.snapshotForUndo();
     const handleEl = event.currentTarget as HTMLElement;
     const coords = this.toStageCoords(event.clientX, event.clientY);

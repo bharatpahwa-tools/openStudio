@@ -3,7 +3,7 @@
   <div class="ambient-field" aria-hidden="true">
     <span class="ambient-orb orb-blue"></span>
     <span class="ambient-orb orb-cyan"></span>
-    <span class="ambient-orb orb-indigo"></span>
+    <span class="ambient-orb orb-teal"></span>
   </div>
 
   <header class="nav-shell">
@@ -211,6 +211,14 @@
                   [attr.marker-end]="
                     edgeLit ? 'url(#flux-stage-arrow-active)' : 'url(#flux-stage-arrow)'
                   "
+                />
+                <circle
+                  r="3"
+                  class="stage-packet"
+                  [class.surge]="previewLoad() === 'surge'"
+                  [class.lit]="edgeLit"
+                  [class.chaos]="chaosOutage()"
+                  [style.offset-path]="'path(\'' + edge.d + '\')'"
                 />
               }
             </svg>

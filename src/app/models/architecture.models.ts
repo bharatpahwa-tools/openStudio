@@ -249,6 +249,24 @@ export interface SystemTelemetrySummary {
   edgeMetrics: Record<string, EdgeTelemetry>;
 }
 
+export interface LoadSweepPoint {
+  rps: number;
+  deliveredRps: number;
+  droppedRps: number;
+  errorRatePct: number;
+  p95LatencyMs: number;
+  overloadedCount: number;
+}
+
+export interface TelemetryHistorySample {
+  seq: number;
+  targetRps: number;
+  deliveredRps: number;
+  droppedRps: number;
+  p95LatencyMs: number;
+  errorRatePct: number;
+}
+
 export interface CapacityInputs {
   dau: number;
   requestsPerUserPerDay: number;

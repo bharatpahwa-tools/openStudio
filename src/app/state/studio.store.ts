@@ -1,6 +1,7 @@
 import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import { Router } from '@angular/router';
 import { AnalyticsService } from '../services/analytics.service';
+import { NodeGuide, getNodeGuide } from '../models/node-guides.data';
 import {
   ApiAuth,
   ApiEndpoint,
@@ -22,8 +23,10 @@ import {
   InfraCostConfig,
   LOAD_PROFILE_RPS,
   LoadProfile,
+  LoadSweepPoint,
   MAX_AMPLIFICATION_PERCENT,
   MockEvaluationResult,
+  TelemetryHistorySample,
   normalizeEdgeMultiplier,
   NodeFlowFieldKey,
   NodeFlowValues,
@@ -46,6 +49,7 @@ import {
 import {
   calculateCapacityEstimates,
   calculateInfraCostBreakdown,
+  computeLoadSweepCurve,
   simulateSystemTelemetry,
   traceSingleRequest,
 } from './simulation.engine';
@@ -169,6 +173,12 @@ export class StudioStore {
   readonly snapshotsOpen = signal<boolean>(false);
   readonly exportDrawerOpen = signal<boolean>(false);
   readonly costDrawerOpen = signal<boolean>(false);
+  readonly chartsDrawerOpen = signal<boolean>(false);
+  readonly learnMoreKind = signal<NodeKind | null>(null);
+  readonly learnMoreNodeId = signal<string | null>(null);
+  readonly learnMoreTab = signal<'components' | 'glossary'>('components');
+  readonly telemetryHistory = signal<TelemetryHistorySample[]>([]);
+  private historySeqCounter = 1;
   readonly costConfig = signal<InfraCostConfig>({
     architectureProfile: 'cloud-managed',
     azMode: 'multi-az',
@@ -238,6 +248,10 @@ export class StudioStore {
 
   readonly costBreakdown = computed(() =>
     calculateInfraCostBreakdown(this.nodes(), this.costConfig(), this.targetRps()),
+  );
+
+  readonly loadSweepCurve = computed<LoadSweepPoint[]>(() =>
+    computeLoadSweepCurve(this.nodes(), this.edges()),
   );
 
   readonly selectedNode = computed(() => {
@@ -312,6 +326,31 @@ export class StudioStore {
 
     effect(() => {
       this.applyDocumentTheme(this.theme());
+    });
+
+    effect(() => {
+      const sample = this.telemetry();
+      untracked(() => {
+        const last = this.telemetryHistory().at(-1);
+        if (
+          last &&
+          last.targetRps === sample.targetRps &&
+          last.deliveredRps === sample.deliveredRps &&
+          last.droppedRps === sample.droppedRps &&
+          last.p95LatencyMs === sample.p95LatencyMs
+        ) {
+          return;
+        }
+        const entry: TelemetryHistorySample = {
+          seq: this.historySeqCounter++,
+          targetRps: sample.targetRps,
+          deliveredRps: sample.deliveredRps,
+          droppedRps: sample.droppedRps,
+          p95LatencyMs: sample.p95LatencyMs,
+          errorRatePct: sample.errorRatePct,
+        };
+        this.telemetryHistory.update((list) => [...list.slice(-19), entry]);
+      });
     });
 
     effect(() => {
@@ -1411,6 +1450,60 @@ export class StudioStore {
 
   toggleCostDrawer(open?: boolean): void {
     this.costDrawerOpen.update((v) => (open !== undefined ? open : !v));
+  }
+
+  toggleChartsDrawer(open?: boolean): void {
+    const next = open !== undefined ? open : !this.chartsDrawerOpen();
+    this.chartsDrawerOpen.set(next);
+    if (next) {
+      this.analytics?.track('open_charts');
+    }
+  }
+
+  openLearnMore(kind: NodeKind, nodeId?: string): void {
+    this.learnMoreTab.set('components');
+    this.learnMoreKind.set(kind);
+    this.learnMoreNodeId.set(nodeId ?? null);
+    const meta = this.getPaletteMeta(kind);
+    this.analytics?.track('open_learn_more', { kind });
+    this.announce(`Opened component guide for ${meta.label}`);
+  }
+
+  openGlossary(): void {
+    this.learnMoreTab.set('glossary');
+    if (!this.learnMoreKind()) {
+      this.learnMoreKind.set('app-server');
+    }
+    this.learnMoreNodeId.set(null);
+    this.analytics?.track('open_glossary');
+    this.announce('Opened System Design & failure glossary');
+  }
+
+  setLearnMoreTab(tab: 'components' | 'glossary'): void {
+    this.learnMoreTab.set(tab);
+  }
+
+  closeLearnMore(): void {
+    this.learnMoreKind.set(null);
+    this.learnMoreNodeId.set(null);
+  }
+
+  getNodeGuide(kind: NodeKind): NodeGuide {
+    return getNodeGuide(kind);
+  }
+
+  clearTelemetryHistory(): void {
+    const current = this.telemetry();
+    this.telemetryHistory.set([
+      {
+        seq: this.historySeqCounter++,
+        targetRps: current.targetRps,
+        deliveredRps: current.deliveredRps,
+        droppedRps: current.droppedRps,
+        p95LatencyMs: current.p95LatencyMs,
+        errorRatePct: current.errorRatePct,
+      },
+    ]);
   }
 
   updateCostConfig(patch: Partial<InfraCostConfig>): void {

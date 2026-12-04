@@ -3,11 +3,13 @@ import { Component, inject } from '@angular/core';
 import { StudioStore } from '../../state/studio.store';
 import { BackendDesignDrawerComponent } from '../backend-design-drawer/backend-design-drawer.component';
 import { CapacityDrawerComponent } from '../capacity-drawer/capacity-drawer.component';
+import { ChartsDrawerComponent } from '../charts-drawer/charts-drawer.component';
 import { CostDrawerComponent } from '../cost-drawer/cost-drawer.component';
 import { DesignCanvasComponent } from '../design-canvas/design-canvas.component';
 import { EvaluationDialogComponent } from '../evaluation-dialog/evaluation-dialog.component';
 import { ExportDialogComponent } from '../export-dialog/export-dialog.component';
 import { NodeInspectorComponent } from '../node-inspector/node-inspector.component';
+import { NodeGuideDialogComponent } from '../node-guide-dialog/node-guide-dialog.component';
 import { NodePaletteComponent } from '../node-palette/node-palette.component';
 import { RequestTracePanelComponent } from '../request-trace-panel/request-trace-panel.component';
 import { RequirementsDrawerComponent } from '../requirements-drawer/requirements-drawer.component';
@@ -26,9 +28,11 @@ import { TopBarComponent } from '../top-bar/top-bar.component';
     NodePaletteComponent,
     DesignCanvasComponent,
     NodeInspectorComponent,
+    NodeGuideDialogComponent,
     RoundDrawerComponent,
     EvaluationDialogComponent,
     CapacityDrawerComponent,
+    ChartsDrawerComponent,
     CostDrawerComponent,
     BackendDesignDrawerComponent,
     SnapshotsDrawerComponent,

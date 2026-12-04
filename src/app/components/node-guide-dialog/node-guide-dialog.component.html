@@ -1,0 +1,285 @@
+<dialog
+  #guideDialog
+  class="guide-dialog"
+  closedby="any"
+  aria-labelledby="guide-dialog-title"
+  (close)="onNativeClose()"
+>
+  @let meta = activeMeta();
+  @let guide = activeGuide();
+  @let tab = store.learnMoreTab();
+  <div class="dialog-shell">
+    <header class="dialog-header">
+      <div class="title-block">
+        @if (tab === 'components') {
+          <span class="hero-icon" [style.--node-accent]="meta.accentColor" aria-hidden="true">
+            <app-service-icon [kind]="meta.kind" [size]="20" />
+          </span>
+          <div>
+            <div class="eyebrow-row">
+              <span class="eyebrow">{{ meta.category }}</span>
+              <span class="meta-chip">{{ guide.typicalLatencyMs }}</span>
+              <span class="meta-chip">
+                {{ meta.defaultReplicas }}× {{ formatRps(meta.defaultCapacityPerReplica) }} cap
+              </span>
+              <span class="meta-chip">${{ meta.costPerReplica }}/rep</span>
+            </div>
+            <h1 id="guide-dialog-title" class="dialog-title">{{ meta.label }}</h1>
+          </div>
+        } @else {
+          <span class="hero-icon hero-icon-glossary" aria-hidden="true">Aa</span>
+          <div>
+            <div class="eyebrow-row">
+              <span class="eyebrow">Architecture &amp; Reliability Reference</span>
+              <span class="meta-chip">{{ totalGlossaryTerms }} concepts</span>
+            </div>
+            <h1 id="guide-dialog-title" class="dialog-title">System Design Glossary</h1>
+          </div>
+        }
+      </div>
+
+      <div class="header-actions">
+        <div class="mode-switch" role="tablist" aria-label="Reference mode">
+          <button
+            type="button"
+            role="tab"
+            class="mode-btn"
+            [class.active]="tab === 'components'"
+            [attr.aria-selected]="tab === 'components'"
+            (click)="store.setLearnMoreTab('components')"
+          >
+            Components ({{ totalComponents }})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            class="mode-btn"
+            [class.active]="tab === 'glossary'"
+            [attr.aria-selected]="tab === 'glossary'"
+            (click)="store.setLearnMoreTab('glossary')"
+          >
+            Glossary ({{ totalGlossaryTerms }})
+          </button>
+        </div>
+
+        @if (tab === 'components') {
+          <button type="button" class="primary-btn" (click)="addActiveToCanvas()">
+            + Add to Canvas
+          </button>
+        }
+        <button type="button" class="close-btn" (click)="store.closeLearnMore()">
+          Close
+        </button>
+      </div>
+    </header>
+
+    @if (tab === 'components') {
+      <div class="guide-body">
+      <nav class="guide-sidebar" aria-label="Component reference index">
+        @for (group of catalogGroups; track group.category) {
+          <div class="nav-group">
+            <h2 class="nav-group-title">{{ group.category }}</h2>
+            <div class="nav-list">
+              @for (item of group.items; track item.kind) {
+                <button
+                  type="button"
+                  class="nav-item"
+                  [class.active]="item.kind === activeKind()"
+                  (click)="selectKind(item.kind)"
+                >
+                  <span
+                    class="nav-dot"
+                    [style.--node-accent]="item.accentColor"
+                    aria-hidden="true"
+                  >
+                    <app-service-icon [kind]="item.kind" [size]="13" />
+                  </span>
+                  <span class="nav-label">{{ item.label }}</span>
+                </button>
+              }
+            </div>
+          </div>
+        }
+      </nav>
+
+      <section class="guide-content">
+        @if (activeCanvasNode(); as live) {
+          <div class="live-node-banner">
+            <div class="live-node-meta">
+              <span class="live-kicker">Instance on Canvas</span>
+              <strong>{{ live.node.label }}</strong>
+              @if (live.metric) {
+                <span class="live-stat-pill" [class]="'status-' + live.metric.status">
+                  {{ formatRps(live.metric.incomingRps) }} /
+                  {{ formatRps(live.metric.maxCapacityRps) }} · {{ live.metric.utilizationPct }}%
+                </span>
+              }
+            </div>
+            <button
+              type="button"
+              class="ghost-btn"
+              (click)="focusCanvasNode(live.node.id)"
+            >
+              Inspect Node
+            </button>
+          </div>
+        }
+
+        <div class="summary-card">
+          <h2 class="section-heading">What It Does</h2>
+          <p class="lead-copy">{{ guide.whatItDoes }}</p>
+          <p class="deep-copy">{{ guide.deepDive }}</p>
+        </div>
+
+        <div class="detail-grid">
+          <article class="detail-card">
+            <h3>When to Use It</h3>
+            <ul class="bullet-list">
+              @for (point of guide.whenToUse; track point) {
+                <li>{{ point }}</li>
+              }
+            </ul>
+          </article>
+
+          <article class="detail-card">
+            <h3>Scaling &amp; Bottlenecks</h3>
+            <ul class="bullet-list">
+              @for (tip of guide.scalingAndBottlenecks; track tip) {
+                <li>{{ tip }}</li>
+              }
+            </ul>
+          </article>
+
+          <article class="detail-card">
+            <h3>Key Trade-offs</h3>
+            <ul class="bullet-list">
+              @for (trade of guide.tradeOffs; track trade) {
+                <li>{{ trade }}</li>
+              }
+            </ul>
+          </article>
+
+          <article class="detail-card">
+            <h3>Managed Cloud Equivalents</h3>
+            <div class="presets-list">
+              @for (preset of activePresets(); track preset.id) {
+                <div class="preset-row">
+                  <div class="preset-main">
+                    <span class="provider-pill">{{ preset.provider }}</span>
+                    <strong>{{ preset.name }}</strong>
+                  </div>
+                  <span class="preset-stats">
+                    {{ formatRps(preset.suggestedCapacityPerReplica) }} · ${{ preset.suggestedCostPerReplica }}/mo
+                  </span>
+                </div>
+              }
+            </div>
+          </article>
+        </div>
+
+        <div class="pairs-card">
+          <span class="pairs-label">Works well with</span>
+          <div class="pairs-row">
+            @for (relKind of guide.pairsWellWith; track relKind) {
+              <button
+                type="button"
+                class="pair-chip"
+                (click)="selectKind(relKind)"
+              >
+                <span
+                  class="pair-icon"
+                  [style.--node-accent]="relatedAccent(relKind)"
+                  aria-hidden="true"
+                >
+                  <app-service-icon [kind]="relKind" [size]="12" />
+                </span>
+                <span>{{ relatedLabel(relKind) }}</span>
+              </button>
+            }
+          </div>
+        </div>
+      </section>
+    </div>
+    } @else {
+      <div class="guide-body glossary-body">
+        <nav class="guide-sidebar" aria-label="Glossary categories">
+          <div class="nav-group">
+            <h2 class="nav-group-title">Topics</h2>
+            <div class="nav-list">
+              @for (cat of glossaryCategories; track cat.id) {
+                <button
+                  type="button"
+                  class="nav-item glossary-cat-btn"
+                  [class.active]="glossaryCategory() === cat.id"
+                  (click)="setGlossaryCategory(cat.id)"
+                >
+                  <span class="nav-label">{{ cat.label }}</span>
+                  <span class="cat-count">{{ cat.count }}</span>
+                </button>
+              }
+            </div>
+          </div>
+        </nav>
+
+        <section class="guide-content">
+          <div class="glossary-search-row">
+            <label for="glossary-search-input" class="visually-hidden">Search glossary</label>
+            <input
+              id="glossary-search-input"
+              type="search"
+              class="glossary-search-input"
+              placeholder="Search concepts (e.g. retry storm, goodput, lag, P99)..."
+              [value]="glossaryQuery()"
+              (input)="onGlossarySearch($event)"
+            />
+          </div>
+
+          <div class="glossary-grid">
+            @for (item of filteredGlossary(); track item.id) {
+              <article class="glossary-card">
+                <div class="glossary-card-head">
+                  <h3>{{ item.term }}</h3>
+                  <span class="glossary-cat-pill">{{ item.category }}</span>
+                </div>
+                <p class="glossary-summary">{{ item.shortSummary }}</p>
+                <p class="glossary-explanation">{{ item.explanation }}</p>
+
+                <div class="glossary-callout">
+                  <span class="callout-kicker">Rule of thumb</span>
+                  <span>{{ item.ruleOfThumb }}</span>
+                </div>
+                <div class="glossary-callout sim-callout">
+                  <span class="callout-kicker">Try in scalecanvas</span>
+                  <span>{{ item.tryInCanvas }}</span>
+                </div>
+
+                @if (item.relatedKinds.length > 0) {
+                  <div class="pairs-row glossary-links">
+                    @for (relKind of item.relatedKinds; track relKind) {
+                      <button
+                        type="button"
+                        class="pair-chip"
+                        (click)="selectKind(relKind)"
+                      >
+                        <span
+                          class="pair-icon"
+                          [style.--node-accent]="relatedAccent(relKind)"
+                          aria-hidden="true"
+                        >
+                          <app-service-icon [kind]="relKind" [size]="12" />
+                        </span>
+                        <span>{{ relatedLabel(relKind) }}</span>
+                      </button>
+                    }
+                  </div>
+                }
+              </article>
+            } @empty {
+              <p class="glossary-empty">No matching concepts found.</p>
+            }
+          </div>
+        </section>
+      </div>
+    }
+  </div>
+</dialog>

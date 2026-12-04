@@ -10,6 +10,7 @@ import {
   InfraCostBreakdown,
   InfraCostConfig,
   InfraCostNodeItem,
+  LoadSweepPoint,
   NodeKind,
   NodeTelemetry,
   PALETTE_CATALOG,
@@ -797,4 +798,26 @@ export function calculateInfraCostBreakdown(
     byCategory,
     nodeItems,
   };
+}
+
+export const DEFAULT_LOAD_SWEEP_STEPS = [
+  500, 1500, 3000, 5000, 7500, 10000, 12500, 15000, 18000, 22000, 26000, 30000, 35000,
+] as const;
+
+export function computeLoadSweepCurve(
+  nodes: ArchNode[],
+  edges: ArchEdge[],
+  steps: readonly number[] = DEFAULT_LOAD_SWEEP_STEPS,
+): LoadSweepPoint[] {
+  return steps.map((rps) => {
+    const summary = simulateSystemTelemetry(nodes, edges, rps);
+    return {
+      rps,
+      deliveredRps: summary.deliveredRps,
+      droppedRps: summary.droppedRps,
+      errorRatePct: summary.errorRatePct,
+      p95LatencyMs: summary.p95LatencyMs,
+      overloadedCount: summary.overloadedCount,
+    };
+  });
 }

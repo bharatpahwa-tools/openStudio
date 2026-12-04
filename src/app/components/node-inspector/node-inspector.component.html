@@ -6,14 +6,23 @@
         <span class="eyebrow">{{ store.getPaletteMeta(node.kind).label }}</span>
         <h2 class="inspector-title">{{ node.label }}</h2>
       </div>
-      <button
-        type="button"
-        class="collapse-btn"
-        aria-label="Collapse inspector panel"
-        (click)="store.toggleRightPanel(false)"
-      >
-        »
-      </button>
+      <div class="inspector-head-actions">
+        <button
+          type="button"
+          class="learn-pill-btn"
+          (click)="store.openLearnMore(node.kind, node.id)"
+        >
+          Learn more
+        </button>
+        <button
+          type="button"
+          class="collapse-btn"
+          aria-label="Collapse inspector panel"
+          (click)="store.toggleRightPanel(false)"
+        >
+          »
+        </button>
+      </div>
     </div>
 
     @if (metric) {

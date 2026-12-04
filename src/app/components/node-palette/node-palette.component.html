@@ -1,14 +1,24 @@
 <aside class="palette-panel" aria-label="Infrastructure component palette">
   <div class="panel-header">
     <h2 class="panel-title">Components ({{ catalog.length }})</h2>
-    <button
-      type="button"
-      class="collapse-btn"
-      aria-label="Collapse components panel"
-      (click)="store.toggleLeftPanel(false)"
-    >
-      «
-    </button>
+    <div class="panel-header-actions">
+      <button
+        type="button"
+        class="glossary-pill-btn"
+        title="Open System Design Glossary"
+        (click)="store.openGlossary()"
+      >
+        Glossary
+      </button>
+      <button
+        type="button"
+        class="collapse-btn"
+        aria-label="Collapse components panel"
+        (click)="store.toggleLeftPanel(false)"
+      >
+        «
+      </button>
+    </div>
   </div>
 
   <search class="palette-search">
@@ -28,7 +38,7 @@
         <h3 class="group-heading">{{ group.category }}</h3>
         <ul class="palette-list">
           @for (item of group.items; track item.kind) {
-            <li>
+            <li class="palette-row">
               <button
                 type="button"
                 class="palette-item"
@@ -45,6 +55,15 @@
                 </span>
                 <span class="item-label">{{ item.label }}</span>
                 <span class="item-plus" aria-hidden="true">+</span>
+              </button>
+              <button
+                type="button"
+                class="palette-info-btn"
+                title="Learn more about {{ item.label }}"
+                [attr.aria-label]="'Learn more about ' + item.label"
+                (click)="openLearnMore(item.kind, $event)"
+              >
+                i
               </button>
             </li>
           }

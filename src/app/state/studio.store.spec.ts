@@ -1,4 +1,7 @@
 import { TestBed } from '@angular/core/testing';
+import { PALETTE_CATALOG } from '../models/architecture.models';
+import { GLOSSARY_TERMS } from '../models/glossary.data';
+import { NODE_GUIDES } from '../models/node-guides.data';
 import { buildAnimatedSvg, buildBrandedReportHtml, buildMermaidDiagram } from './export.utils';
 import { StudioStore } from './studio.store';
 
@@ -770,5 +773,51 @@ describe('StudioStore', () => {
 
     // Invalid payload fails cleanly
     expect(store.importProjectJson('not valid json')).toBe(false);
+  });
+
+  it('computes load sweep curves and records live telemetry history samples', () => {
+    const curve = store.loadSweepCurve();
+    expect(curve.length).toBeGreaterThan(5);
+    expect(curve[0].rps).toBe(500);
+    expect(curve[curve.length - 1].rps).toBe(35000);
+
+    const lowLoad = curve[0];
+    const highLoad = curve[curve.length - 1];
+    expect(highLoad.rps).toBeGreaterThan(lowLoad.rps);
+    expect(highLoad.p95LatencyMs).toBeGreaterThanOrEqual(lowLoad.p95LatencyMs);
+
+    store.clearTelemetryHistory();
+    store.setCustomRps(15000);
+    const history = store.telemetryHistory();
+    expect(history.length).toBeGreaterThan(0);
+    expect(history[history.length - 1].targetRps).toBe(15000);
+  });
+
+  it('provides component guides for all palette items and manages Learn More modal state', () => {
+    for (const item of PALETTE_CATALOG) {
+      const guide = NODE_GUIDES[item.kind];
+      expect(guide).toBeDefined();
+      expect(guide.whatItDoes.trim().length).toBeGreaterThan(10);
+      expect(guide.whenToUse.length).toBeGreaterThanOrEqual(2);
+      expect(guide.scalingAndBottlenecks.length).toBeGreaterThanOrEqual(2);
+      expect(guide.tradeOffs.length).toBeGreaterThanOrEqual(2);
+    }
+
+    expect(store.learnMoreKind()).toBeNull();
+    store.openLearnMore('redis', 'tb-redis');
+    expect(store.learnMoreKind()).toBe('redis');
+    expect(store.learnMoreNodeId()).toBe('tb-redis');
+
+    store.openGlossary();
+    expect(store.learnMoreTab()).toBe('glossary');
+    expect(store.learnMoreKind()).not.toBeNull();
+    expect(GLOSSARY_TERMS.length).toBeGreaterThanOrEqual(15);
+
+    store.setLearnMoreTab('components');
+    expect(store.learnMoreTab()).toBe('components');
+
+    store.closeLearnMore();
+    expect(store.learnMoreKind()).toBeNull();
+    expect(store.learnMoreNodeId()).toBeNull();
   });
 });

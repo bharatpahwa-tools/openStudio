@@ -30,6 +30,29 @@
   gap: 0.5rem;
 }
 
+.panel-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.3125rem;
+}
+
+.glossary-pill-btn {
+  font: inherit;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  padding: 0.2rem 0.5625rem;
+  border-radius: var(--radius-pill);
+  border: 1px solid color-mix(in oklab, var(--accent) 42%, transparent);
+  background: var(--accent-tonal);
+  color: var(--accent-on-tonal);
+  cursor: pointer;
+}
+
+.glossary-pill-btn:hover {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
 .panel-title {
   margin: 0;
   font-size: 0.8125rem;
@@ -101,8 +124,17 @@
   gap: 0.3125rem;
 }
 
+.palette-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
 .palette-item {
   inline-size: 100%;
+  flex: 1;
+  min-inline-size: 0;
   display: flex;
   align-items: center;
   gap: 0.5625rem;
@@ -114,11 +146,51 @@
   cursor: grab;
   font: inherit;
   color: var(--text-primary);
-  transition: background-color 140ms ease;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
 }
 
-.palette-item:hover {
+.palette-row:hover .palette-item,
+.palette-row:focus-within .palette-item {
   background: var(--surface-hover);
+  border-color: color-mix(in oklab, var(--accent) 42%, transparent);
+}
+
+.palette-info-btn {
+  inline-size: 24px;
+  block-size: 24px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-elevated);
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  font-style: italic;
+  font-family: Georgia, serif;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  opacity: 0.55;
+  transition:
+    opacity 120ms ease,
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+
+.palette-row:hover .palette-info-btn,
+.palette-row:focus-within .palette-info-btn,
+.palette-info-btn:focus-visible {
+  opacity: 1;
+}
+
+.palette-info-btn:hover {
+  background: var(--accent-tonal);
+  border-color: color-mix(in oklab, var(--accent) 50%, transparent);
+  color: var(--accent-on-tonal);
 }
 
 .palette-item:active {

@@ -345,4 +345,66 @@ describe('App', () => {
     expect(store.requirementsOpen()).toBe(false);
     expect(compiled.querySelector('app-round-drawer')).toBeTruthy();
   });
+
+  it('opens the Request Analytics & Graphs drawer from the top bar', async () => {
+    const fixture = TestBed.createComponent(App);
+    const store = TestBed.inject(StudioStore);
+    store.launchSimulator();
+    await fixture.whenStable();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    const chartsBtn = Array.from(
+      compiled.querySelectorAll<HTMLButtonElement>('.actions-group .pill-btn'),
+    ).find((button) => button.textContent?.trim() === 'Charts');
+    expect(chartsBtn).toBeTruthy();
+
+    chartsBtn!.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    for (let attempt = 0; attempt < 20 && !compiled.querySelector('.charts-dialog'); attempt += 1) {
+      await new Promise((r) => setTimeout(r, 25));
+      fixture.detectChanges();
+    }
+
+    expect(store.chartsDrawerOpen()).toBe(true);
+    const dialog = compiled.querySelector('.charts-dialog');
+    expect(dialog?.textContent).toContain('Request Analytics & Graphs');
+    expect(dialog?.textContent).toContain('Throughput vs Dropped RPS');
+    expect(dialog?.textContent).toContain('P95 Latency & Error Rate');
+  });
+
+  it('opens the Learn More guide dialog from a palette component info button', async () => {
+    const fixture = TestBed.createComponent(App);
+    const store = TestBed.inject(StudioStore);
+    store.launchSimulator();
+    await fixture.whenStable();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    const infoBtn = compiled.querySelector('.palette-info-btn') as HTMLButtonElement;
+    expect(infoBtn).toBeTruthy();
+
+    infoBtn.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    for (let attempt = 0; attempt < 20 && !compiled.querySelector('.guide-dialog'); attempt += 1) {
+      await new Promise((r) => setTimeout(r, 25));
+      fixture.detectChanges();
+    }
+
+    expect(store.learnMoreKind()).not.toBeNull();
+    const dialog = compiled.querySelector('.guide-dialog');
+    expect(dialog?.textContent).toContain('What It Does');
+    expect(dialog?.textContent).toContain('Scaling & Bottlenecks');
+
+    const glossaryTab = Array.from(dialog!.querySelectorAll<HTMLButtonElement>('.mode-btn')).find(
+      (btn) => btn.textContent?.includes('Glossary'),
+    );
+    expect(glossaryTab).toBeTruthy();
+    glossaryTab!.click();
+    fixture.detectChanges();
+
+    expect(store.learnMoreTab()).toBe('glossary');
+    expect(dialog?.textContent).toContain('System Design Glossary');
+    expect(dialog?.textContent).toContain('Retry Storm');
+  });
 });

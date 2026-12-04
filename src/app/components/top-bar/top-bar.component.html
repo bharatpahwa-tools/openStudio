@@ -99,6 +99,25 @@
     <button
       type="button"
       class="pill-btn pill-tonal"
+      [class.pill-primary]="store.chartsDrawerOpen()"
+      [attr.aria-pressed]="store.chartsDrawerOpen()"
+      (click)="store.toggleChartsDrawer()"
+    >
+      Charts
+    </button>
+
+    <button
+      type="button"
+      class="pill-btn pill-tonal"
+      [class.pill-primary]="store.learnMoreKind() !== null && store.learnMoreTab() === 'glossary'"
+      (click)="store.openGlossary()"
+    >
+      Glossary
+    </button>
+
+    <button
+      type="button"
+      class="pill-btn pill-tonal"
       [class.pill-primary]="store.backendDesignOpen()"
       [attr.aria-pressed]="store.backendDesignOpen()"
       (click)="store.toggleBackendDesignDrawer()"
