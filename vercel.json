@@ -9,9 +9,7 @@
     },
     {
       "source": "/(robots\\.txt|sitemap\\.xml|llms\\.txt|llms-full\\.txt)",
-      "headers": [
-        { "key": "Cache-Control", "value": "public, max-age=3600, must-revalidate" }
-      ]
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=3600, must-revalidate" }]
     },
     {
       "source": "/(og-card\\.png|apple-touch-icon\\.png|favicon\\.svg|favicon\\.ico)",
