@@ -28,6 +28,7 @@ import {
   MockEvaluationResult,
   TelemetryHistorySample,
   normalizeEdgeMultiplier,
+  normalizeInjectedLatency,
   NodeFlowFieldKey,
   NodeFlowValues,
   NodeKind,
@@ -177,7 +178,13 @@ export class StudioStore {
   readonly learnMoreKind = signal<NodeKind | null>(null);
   readonly learnMoreNodeId = signal<string | null>(null);
   readonly learnMoreTab = signal<'components' | 'glossary'>('components');
+  readonly commandPaletteOpen = signal<boolean>(false);
   readonly telemetryHistory = signal<TelemetryHistorySample[]>([]);
+  readonly activeChaosCount = computed(
+    () =>
+      this.nodes().filter((n) => n.isFailed || normalizeInjectedLatency(n.injectedLatencyMs) > 0)
+        .length + this.edges().filter((e) => e.isCut).length,
+  );
   private historySeqCounter = 1;
   readonly costConfig = signal<InfraCostConfig>({
     architectureProfile: 'cloud-managed',
@@ -1488,6 +1495,23 @@ export class StudioStore {
     this.learnMoreNodeId.set(null);
   }
 
+  openCommandPalette(): void {
+    this.commandPaletteOpen.set(true);
+    this.analytics?.track('open_command_palette');
+  }
+
+  closeCommandPalette(): void {
+    this.commandPaletteOpen.set(false);
+  }
+
+  toggleCommandPalette(open?: boolean): void {
+    const next = open !== undefined ? open : !this.commandPaletteOpen();
+    this.commandPaletteOpen.set(next);
+    if (next) {
+      this.analytics?.track('open_command_palette');
+    }
+  }
+
   getNodeGuide(kind: NodeKind): NodeGuide {
     return getNodeGuide(kind);
   }
@@ -1817,6 +1841,7 @@ export class StudioStore {
         | 'cacheHitRatio'
         | 'ttlSeconds'
         | 'isFailed'
+        | 'injectedLatencyMs'
         | 'forwardPercent'
         | 'successPercent'
         | 'asyncPercent'
@@ -1872,6 +1897,10 @@ export class StudioStore {
           storagePercent: nextFlowPercent(patch.storagePercent, node.storagePercent),
           readPercent: nextPercent(patch.readPercent, node.readPercent),
           consumePercent: nextPercent(patch.consumePercent, node.consumePercent),
+          injectedLatencyMs:
+            patch.injectedLatencyMs !== undefined
+              ? normalizeInjectedLatency(patch.injectedLatencyMs)
+              : node.injectedLatencyMs,
         };
       }),
     );
@@ -1899,6 +1928,47 @@ export class StudioStore {
         ? `Chaos injected: ${target.label} marked OFFLINE.`
         : `Recovered: ${target.label} is back ONLINE.`,
     );
+  }
+
+  setNodeInjectedLatency(id: string, latencyMs: number): void {
+    const target = this.nodes().find((n) => n.id === id);
+    if (!target) return;
+    const clamped = normalizeInjectedLatency(latencyMs);
+    this.snapshotForUndo();
+    this.updateNode(id, { injectedLatencyMs: clamped });
+    this.analytics?.track('inject_node_latency', { kind: target.kind, latencyMs: clamped });
+    this.announce(
+      clamped > 0
+        ? `Injected +${clamped} ms slow-down on ${target.label}.`
+        : `Cleared injected latency on ${target.label}.`,
+    );
+  }
+
+  toggleEdgeCut(id: string): void {
+    const target = this.edges().find((e) => e.id === id);
+    if (!target) return;
+    const nextCut = !target.isCut;
+    this.snapshotForUndo();
+    this.updateEdge(id, { isCut: nextCut });
+    this.analytics?.track('toggle_edge_cut', { cut: nextCut });
+    this.announce(
+      nextCut ? `Network wire cut on "${target.label}".` : `Reconnected "${target.label}".`,
+    );
+  }
+
+  resetAllChaos(): void {
+    this.snapshotForUndo();
+    this.nodes.update((list) =>
+      list.map((node) =>
+        node.isFailed || (node.injectedLatencyMs ?? 0) > 0
+          ? { ...node, isFailed: false, injectedLatencyMs: 0 }
+          : node,
+      ),
+    );
+    this.edges.update((list) =>
+      list.map((edge) => (edge.isCut ? { ...edge, isCut: false } : edge)),
+    );
+    this.announce('Cleared all chaos faults and cut links.');
   }
 
   duplicateNode(id: string): ArchNode | null {
@@ -2046,7 +2116,7 @@ export class StudioStore {
 
   updateEdge(
     id: string,
-    patch: Partial<Pick<ArchEdge, 'label' | 'protocol' | 'condition' | 'multiplier'>>,
+    patch: Partial<Pick<ArchEdge, 'label' | 'protocol' | 'condition' | 'multiplier' | 'isCut'>>,
   ): void {
     this.edges.update((list) =>
       list.map((edge) => {

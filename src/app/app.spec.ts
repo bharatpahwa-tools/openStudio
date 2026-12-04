@@ -407,4 +407,31 @@ describe('App', () => {
     expect(dialog?.textContent).toContain('System Design Glossary');
     expect(dialog?.textContent).toContain('Retry Storm');
   });
+
+  it('opens and runs actions from the Cmd/Ctrl+K Command Palette', async () => {
+    const fixture = TestBed.createComponent(App);
+    const store = TestBed.inject(StudioStore);
+    store.launchSimulator();
+    await fixture.whenStable();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }));
+    fixture.detectChanges();
+
+    expect(store.commandPaletteOpen()).toBe(true);
+    const input = compiled.querySelector('#command-palette-input') as HTMLInputElement;
+    expect(input).toBeTruthy();
+
+    input.value = 'charts';
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    const firstRow = compiled.querySelector('.cmd-row') as HTMLButtonElement;
+    expect(firstRow?.textContent).toContain('Request Analytics');
+    firstRow.click();
+    fixture.detectChanges();
+
+    expect(store.commandPaletteOpen()).toBe(false);
+    expect(store.chartsDrawerOpen()).toBe(true);
+  });
 });

@@ -685,6 +685,12 @@ export class DesignCanvasComponent {
     this.store.toggleNodeFailure(nodeId);
   }
 
+  protected onToggleEdgeCut(event: MouseEvent, edgeId: string): void {
+    event.stopPropagation();
+    this.spliceEdgeId.set(null);
+    this.store.toggleEdgeCut(edgeId);
+  }
+
   protected onEdgeClick(event: MouseEvent, edgeId: string): void {
     event.stopPropagation();
     this.spliceEdgeId.set(null);

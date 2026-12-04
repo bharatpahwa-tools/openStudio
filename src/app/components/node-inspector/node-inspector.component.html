@@ -300,6 +300,35 @@
       }
 
       <div class="field">
+        <label for="chaos-latency">Inject Latency / Slow-Down (ms)</label>
+        <input
+          id="chaos-latency"
+          name="chaosLatency"
+          type="number"
+          min="0"
+          [max]="maxInjectedLatency"
+          step="25"
+          [value]="node.injectedLatencyMs ?? 0"
+          (input)="onInjectedLatencyChange(node.id, $event)"
+        />
+        <div class="mult-chips" role="group" aria-label="Chaos latency presets">
+          @for (preset of chaosLatencyPresets; track preset) {
+            <button
+              type="button"
+              class="mult-chip"
+              [class.active]="(node.injectedLatencyMs ?? 0) === preset"
+              (click)="store.setNodeInjectedLatency(node.id, preset)"
+            >
+              {{ preset === 0 ? '0ms' : '+' + preset + 'ms' }}
+            </button>
+          }
+        </div>
+        <span class="field-hint">
+          Simulates slow queries or degraded dependencies, tightening connection pools.
+        </span>
+      </div>
+
+      <div class="field">
         <label for="node-notes">Notes</label>
         <textarea
           id="node-notes"
@@ -353,7 +382,11 @@
     </div>
 
     @if (edgeMetric) {
-      <div class="live-stat-card">
+      <div class="live-stat-card" [class.overloaded]="edge.isCut">
+        <div class="stat-row">
+          <span>Status</span>
+          <strong>{{ edge.isCut ? 'CUT (Partitioned)' : edgeMetric.status }}</strong>
+        </div>
         <div class="stat-row">
           <span>Traffic</span>
           <strong>{{ edgeMetric.rps.toLocaleString() }} req/s</strong>
@@ -434,6 +467,15 @@
     </form>
 
     <div class="inspector-actions">
+      <button
+        type="button"
+        class="pill-action"
+        [class.btn-warning]="!edge.isCut"
+        [class.btn-recover]="edge.isCut"
+        (click)="store.toggleEdgeCut(edge.id)"
+      >
+        {{ edge.isCut ? 'Reconnect Wire' : 'Cut Wire (Partition)' }}
+      </button>
       <button
         type="button"
         class="pill-action btn-danger"

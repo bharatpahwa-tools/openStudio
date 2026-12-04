@@ -820,4 +820,37 @@ describe('StudioStore', () => {
     expect(store.learnMoreKind()).toBeNull();
     expect(store.learnMoreNodeId()).toBeNull();
   });
+
+  it('supports chaos node latency injection, edge cut partitioning, and full chaos reset', () => {
+    const baseline = store.telemetry();
+    const firstEdge = store.edges()[0];
+    expect(firstEdge).toBeDefined();
+
+    // Inject +300ms latency on App Server
+    store.setNodeInjectedLatency('tb-app', 300);
+    const slowed = store.telemetry();
+    expect(store.activeChaosCount()).toBe(1);
+    expect(slowed.nodeMetrics['tb-app'].estimatedLatencyMs).toBeGreaterThan(
+      baseline.nodeMetrics['tb-app'].estimatedLatencyMs + 200,
+    );
+    expect(slowed.nodeMetrics['tb-app'].maxCapacityRps).toBeLessThan(
+      baseline.nodeMetrics['tb-app'].maxCapacityRps,
+    );
+
+    // Cut the primary ingress edge
+    store.toggleEdgeCut(firstEdge.id);
+    const afterCut = store.telemetry();
+    expect(store.activeChaosCount()).toBe(2);
+    expect(afterCut.edgeMetrics[firstEdge.id].status).toBe('broken');
+    expect(afterCut.edgeMetrics[firstEdge.id].rps).toBe(0);
+
+    // Reset all chaos restores clean baseline
+    store.resetAllChaos();
+    expect(store.activeChaosCount()).toBe(0);
+    const recovered = store.telemetry();
+    expect(recovered.edgeMetrics[firstEdge.id].rps).toBe(baseline.edgeMetrics[firstEdge.id].rps);
+    expect(recovered.nodeMetrics['tb-app'].maxCapacityRps).toBe(
+      baseline.nodeMetrics['tb-app'].maxCapacityRps,
+    );
+  });
 });

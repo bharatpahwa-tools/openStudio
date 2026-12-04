@@ -21,6 +21,7 @@ import {
   SystemTelemetrySummary,
   edgeConditionLabel,
   normalizeEdgeMultiplier,
+  normalizeInjectedLatency,
   resolveNodeFlow,
 } from '../models/architecture.models';
 
@@ -45,6 +46,16 @@ function isStorageKind(kind: NodeKind | undefined): boolean {
 
 function isAsyncKind(kind: NodeKind | undefined): boolean {
   return !!kind && ASYNC_KINDS.includes(kind);
+}
+
+function effectiveNodeCapacity(node: ArchNode): number {
+  if (node.isFailed) return 0;
+  const baseCap = Math.max(1, node.replicas) * node.capacityPerReplica;
+  const injectedLat = normalizeInjectedLatency(node.injectedLatencyMs);
+  if (injectedLat <= 0) return baseCap;
+  // Connection/thread pool holds degrade effective throughput proportionally under latency spikes.
+  const slowdownFactor = 1 / (1 + injectedLat / 150);
+  return Math.max(1, Math.round(baseCap * slowdownFactor));
 }
 
 const BASE_LATENCY_MS: Record<NodeKind, number> = {
@@ -130,6 +141,7 @@ export function simulateSystemTelemetry(
 
   for (const edge of edges) {
     if (!nodeMap.has(edge.sourceId) || !nodeMap.has(edge.targetId)) continue;
+    if (edge.isCut) continue;
     outgoingMap.get(edge.sourceId)!.push(edge);
     incomingCountMap.set(edge.targetId, (incomingCountMap.get(edge.targetId) ?? 0) + 1);
   }
@@ -174,6 +186,7 @@ export function simulateSystemTelemetry(
   const reachableNodes = nodes.filter((n) => reachable.has(n.id));
   const indegree = new Map<string, number>(reachableNodes.map((n) => [n.id, 0]));
   for (const edge of edges) {
+    if (edge.isCut) continue;
     if (!reachable.has(edge.sourceId) || !reachable.has(edge.targetId)) continue;
     if (edge.sourceId === edge.targetId) continue;
     indegree.set(edge.targetId, (indegree.get(edge.targetId) ?? 0) + 1);
@@ -206,7 +219,7 @@ export function simulateSystemTelemetry(
     if (!node) continue;
 
     const incoming = nodeIncomingRps.get(currentId) ?? 0;
-    const maxCap = node.isFailed ? 0 : Math.max(1, node.replicas) * node.capacityPerReplica;
+    const maxCap = effectiveNodeCapacity(node);
     let effectiveOutRps = node.isFailed ? 0 : Math.min(incoming, maxCap);
 
     const outEdges = outgoingMap.get(currentId) ?? [];
@@ -249,7 +262,7 @@ export function simulateSystemTelemetry(
 
     const emitEdge = (edge: ArchEdge, totalRps: number): void => {
       const amplifiedRps = totalRps * normalizeEdgeMultiplier(edge.multiplier);
-      if (visitedEdges.has(edge.id) || amplifiedRps <= 0) return;
+      if (edge.isCut || visitedEdges.has(edge.id) || amplifiedRps <= 0) return;
       visitedEdges.add(edge.id);
       edgeRpsMap.set(edge.id, Math.round(amplifiedRps));
       nodeIncomingRps.set(
@@ -376,7 +389,7 @@ export function simulateSystemTelemetry(
     totalCost += Math.max(1, node.replicas) * unitCost;
 
     const incoming = Math.round(nodeIncomingRps.get(node.id) ?? 0);
-    const maxCap = node.isFailed ? 0 : Math.max(1, node.replicas) * node.capacityPerReplica;
+    const maxCap = effectiveNodeCapacity(node);
     const handled = node.isFailed ? 0 : Math.min(incoming, maxCap);
     const dropped = Math.max(0, incoming - handled);
     const utilizationPct = node.isFailed
@@ -402,10 +415,11 @@ export function simulateSystemTelemetry(
     }
 
     const baseLat = BASE_LATENCY_MS[node.kind] ?? 10;
+    const injectedLat = normalizeInjectedLatency(node.injectedLatencyMs);
     const servedRho =
       maxCap > 0 && !node.isFailed ? Math.min(0.98, Math.max(0, handled / maxCap)) : 0;
     const queueMultiplier = Math.min(MAX_QUEUE_MULTIPLIER, 1 / Math.max(0.05, 1 - servedRho));
-    const estimatedLatencyMs = node.isFailed ? 0 : Math.round(baseLat * queueMultiplier);
+    const estimatedLatencyMs = node.isFailed ? 0 : Math.round(baseLat * queueMultiplier + injectedLat);
 
     const isReadWriteKind =
       node.kind === 'redis' ||
@@ -441,10 +455,10 @@ export function simulateSystemTelemetry(
   for (const edge of edges) {
     const sourceFailed = nodeMap.get(edge.sourceId)?.isFailed;
     const targetFailed = nodeMap.get(edge.targetId)?.isFailed;
-    const rps = edgeRpsMap.get(edge.id) ?? 0;
+    const rps = edge.isCut ? 0 : (edgeRpsMap.get(edge.id) ?? 0);
 
     let status: EdgeTelemetry['status'] = 'idle';
-    if (sourceFailed || targetFailed) {
+    if (sourceFailed || targetFailed || edge.isCut) {
       status = 'broken';
     } else if (rps > 0) {
       const targetMetric = nodeMetrics[edge.targetId];
@@ -537,6 +551,7 @@ export function traceSingleRequest(
 
   for (const edge of edges) {
     if (!nodeMap.has(edge.sourceId) || !nodeMap.has(edge.targetId)) continue;
+    if (edge.isCut) continue;
     outgoingMap.get(edge.sourceId)!.push(edge);
     incomingCountMap.set(edge.targetId, (incomingCountMap.get(edge.targetId) ?? 0) + 1);
   }
@@ -578,19 +593,30 @@ export function traceSingleRequest(
     if (!node) break;
 
     const metric = telemetry.nodeMetrics[currentId];
-    const outEdges = outgoingMap.get(currentId) ?? [];
+    const allOutEdges = outgoingMap.get(currentId) ?? [];
+    const outEdges = allOutEdges.filter((edge) => !edge.isCut);
+    const hasCutOutbound = allOutEdges.length > 0 && outEdges.length === 0;
     const hasStorageTargets = outEdges.some((edge) =>
       isStorageKind(nodeMap.get(edge.targetId)?.kind),
     );
     const flow = resolveNodeFlow(node, hasStorageTargets);
     const status = metric?.status ?? 'healthy';
+    const injectedLat = normalizeInjectedLatency(node.injectedLatencyMs);
     const detail = node.isFailed
       ? 'Node is offline; the request stops here.'
-      : status === 'overloaded'
-        ? 'Node is saturated; the request queues and may time out.'
-        : status === 'elevated'
-          ? 'Node is near capacity; added queueing latency.'
-          : `${flow.forwardPercent}% forwarded · ${flow.asyncPercent}% async · ${flow.storagePercent}% storage`;
+      : hasCutOutbound
+        ? 'All outbound wires from this node are cut; request dropped.'
+        : status === 'overloaded'
+          ? injectedLat > 0
+            ? `Saturated (+${injectedLat} ms chaos slow-down degrading pool); requests queue and may time out.`
+            : 'Node is saturated; the request queues and may time out.'
+          : status === 'elevated'
+            ? injectedLat > 0
+              ? `Near capacity (+${injectedLat} ms chaos slow-down); added queueing latency.`
+              : 'Node is near capacity; added queueing latency.'
+            : injectedLat > 0
+              ? `+${injectedLat} ms injected latency · ${flow.forwardPercent}% forwarded`
+              : `${flow.forwardPercent}% forwarded · ${flow.asyncPercent}% async · ${flow.storagePercent}% storage`;
 
     hops.push({
       nodeId: node.id,
@@ -604,7 +630,7 @@ export function traceSingleRequest(
       detail,
     });
 
-    if (node.isFailed || status === 'offline') {
+    if (node.isFailed || status === 'offline' || hasCutOutbound) {
       outcome = 'failed';
       break;
     }

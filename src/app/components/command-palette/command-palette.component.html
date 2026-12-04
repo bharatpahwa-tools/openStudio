@@ -1,0 +1,61 @@
+<dialog
+  #cmdDialog
+  class="cmd-dialog"
+  closedby="any"
+  aria-label="Command palette"
+  (close)="onNativeClose()"
+>
+  <div class="cmd-shell">
+    <div class="cmd-search-bar">
+      <svg class="cmd-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="2" />
+        <path d="m20 20-3.5-3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+      </svg>
+      <label for="command-palette-input" class="visually-hidden">Search commands, nodes, chaos, or glossary</label>
+      <input
+        #cmdInput
+        id="command-palette-input"
+        type="search"
+        class="cmd-input"
+        placeholder="Type a command, slow/cut fault, component, or glossary term..."
+        [value]="query()"
+        (input)="onSearchInput($event)"
+        (keydown)="onInputKeyDown($event)"
+      />
+      <kbd class="esc-kbd">Esc</kbd>
+    </div>
+
+    <div class="cmd-list" role="listbox" aria-label="Matching commands">
+      @for (cmd of filteredCommands(); track cmd.id; let idx = $index) {
+        <button
+          type="button"
+          role="option"
+          class="cmd-row"
+          [class.active]="activeIndex() === idx"
+          [attr.aria-selected]="activeIndex() === idx"
+          (mouseenter)="activeIndex.set(idx)"
+          (click)="execute(cmd)"
+        >
+          <div class="cmd-row-main">
+            <span class="cmd-group-tag">{{ cmd.group }}</span>
+            <div class="cmd-row-text">
+              <strong class="cmd-title">{{ cmd.title }}</strong>
+              <span class="cmd-sub">{{ cmd.subtitle }}</span>
+            </div>
+          </div>
+          @if (cmd.badge) {
+            <span class="cmd-badge">{{ cmd.badge }}</span>
+          }
+        </button>
+      } @empty {
+        <p class="cmd-empty">No matching actions, components, or terms.</p>
+      }
+    </div>
+
+    <footer class="cmd-footer">
+      <span><strong>↑↓</strong> Navigate</span>
+      <span><strong>↵</strong> Run</span>
+      <span><strong>⌘K / Ctrl+K</strong> Toggle</span>
+    </footer>
+  </div>
+</dialog>

@@ -4,6 +4,7 @@ import { StudioStore } from '../../state/studio.store';
 import { BackendDesignDrawerComponent } from '../backend-design-drawer/backend-design-drawer.component';
 import { CapacityDrawerComponent } from '../capacity-drawer/capacity-drawer.component';
 import { ChartsDrawerComponent } from '../charts-drawer/charts-drawer.component';
+import { CommandPaletteComponent } from '../command-palette/command-palette.component';
 import { CostDrawerComponent } from '../cost-drawer/cost-drawer.component';
 import { DesignCanvasComponent } from '../design-canvas/design-canvas.component';
 import { EvaluationDialogComponent } from '../evaluation-dialog/evaluation-dialog.component';
@@ -33,6 +34,7 @@ import { TopBarComponent } from '../top-bar/top-bar.component';
     EvaluationDialogComponent,
     CapacityDrawerComponent,
     ChartsDrawerComponent,
+    CommandPaletteComponent,
     CostDrawerComponent,
     BackendDesignDrawerComponent,
     SnapshotsDrawerComponent,

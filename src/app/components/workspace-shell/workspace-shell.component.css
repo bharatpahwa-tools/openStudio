@@ -2,10 +2,12 @@
   display: block;
   inline-size: 100%;
   block-size: 100dvh;
+  overflow-x: clip;
 }
 
 .studio-layout {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto auto minmax(0, 1fr);
   gap: 0.4375rem;
   padding: 0.4375rem;
@@ -24,6 +26,8 @@
   display: grid;
   grid-template-columns: 246px minmax(0, 1fr) 304px;
   gap: 0.5rem;
+  inline-size: 100%;
+  min-inline-size: 0;
   min-block-size: 0;
   overflow: hidden;
 }
@@ -54,6 +58,36 @@
 
 .studio-workspace.left-collapsed.right-collapsed {
   grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 961px) and (max-width: 1360px) {
+  .studio-workspace {
+    grid-template-columns: 222px minmax(0, 1fr) 276px;
+  }
+
+  .studio-workspace.round-open {
+    grid-template-columns: 222px minmax(0, 1fr) 292px;
+  }
+
+  .studio-workspace.trace-open {
+    grid-template-columns: 222px minmax(0, 1fr) 318px;
+  }
+
+  .studio-workspace.left-collapsed {
+    grid-template-columns: minmax(0, 1fr) 276px;
+  }
+
+  .studio-workspace.left-collapsed.round-open {
+    grid-template-columns: minmax(0, 1fr) 292px;
+  }
+
+  .studio-workspace.left-collapsed.trace-open {
+    grid-template-columns: minmax(0, 1fr) 318px;
+  }
+
+  .studio-workspace.right-collapsed {
+    grid-template-columns: 222px minmax(0, 1fr);
+  }
 }
 
 @media (max-width: 960px) {

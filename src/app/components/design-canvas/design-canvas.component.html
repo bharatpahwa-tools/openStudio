@@ -86,6 +86,16 @@
         >
           Charts
         </button>
+        @if (store.activeChaosCount() > 0) {
+          <button
+            type="button"
+            class="clear-chaos-btn"
+            title="Restore all crashed nodes, injected delays, and cut links"
+            (click)="store.resetAllChaos()"
+          >
+            Clear Chaos ({{ store.activeChaosCount() }})
+          </button>
+        }
         <button
           type="button"
           class="bar-collapse-btn"
@@ -247,6 +257,7 @@
                 [attr.d]="item.path"
                 class="edge-base"
                 [class.selected]="store.selectedEdgeId() === item.edge.id"
+                [class.cut-wire]="item.edge.isCut"
                 [class.trace-path]="store.isEdgeInRequestTrace(item.edge.id)"
                 [class.trace-current]="store.isCurrentTraceEdge(item.edge.id)"
                 [class.status-flowing]="item.telemetry.status === 'flowing'"
@@ -312,7 +323,9 @@
               @if ((item.edge.multiplier ?? 1) !== 1) {
                 <span class="edge-mult">{{ item.edge.multiplier }}×</span>
               }
-              @if (item.telemetry.status === 'broken') {
+              @if (item.edge.isCut) {
+                <span class="edge-rps broken">CUT</span>
+              } @else if (item.telemetry.status === 'broken') {
                 <span class="edge-rps broken">DOWN</span>
               } @else if (item.telemetry.rps > 0) {
                 <span class="edge-rps">{{ formatCompactRps(item.telemetry.rps) }}</span>
@@ -320,6 +333,34 @@
               @if (item.edge.condition && item.edge.condition !== 'always') {
                 <span class="edge-condition">{{ conditionLabel(item.edge.condition) }}</span>
               }
+            </button>
+            <button
+              type="button"
+              class="edge-cut-btn"
+              [class.cut]="item.edge.isCut"
+              [attr.aria-label]="item.edge.isCut ? 'Reconnect wire' : 'Cut wire (network partition)'"
+              [title]="item.edge.isCut ? 'Reconnect wire' : 'Cut wire (simulate partition)'"
+              (click)="onToggleEdgeCut($event, item.edge.id)"
+            >
+              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                @if (item.edge.isCut) {
+                  <path
+                    d="M4 12h6M14 12h6M10 8l4 8"
+                    stroke="currentColor"
+                    stroke-width="2.4"
+                    stroke-linecap="round"
+                  />
+                } @else {
+                  <circle cx="6.5" cy="7.5" r="2.5" stroke="currentColor" stroke-width="2" />
+                  <circle cx="6.5" cy="16.5" r="2.5" stroke="currentColor" stroke-width="2" />
+                  <path
+                    d="M8.8 9 19 17.5M8.8 15 19 6.5"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                  />
+                }
+              </svg>
             </button>
             <button
               type="button"
@@ -363,6 +404,7 @@
             [class.status-elevated]="metric.status === 'elevated'"
             [class.status-overloaded]="metric.status === 'overloaded'"
             [class.status-offline]="metric.status === 'offline'"
+            [class.status-slow]="!node.isFailed && (node.injectedLatencyMs ?? 0) > 0"
             [class.trace-visited]="store.isNodeInRequestTrace(node.id)"
             [class.trace-current]="store.isCurrentTraceNode(node.id)"
             [class.snap-target]="wireDraft()?.snappedTargetId === node.id"
@@ -494,6 +536,9 @@
             <div class="service-chip-row">
               <span class="provider-pill">{{ svc.provider }}</span>
               <span class="service-chip-name">{{ node.serviceName || svc.name }}</span>
+              @if (!node.isFailed && (node.injectedLatencyMs ?? 0) > 0) {
+                <span class="slow-badge">+{{ node.injectedLatencyMs }}ms</span>
+              }
             </div>
 
             @if (node.isFailed) {

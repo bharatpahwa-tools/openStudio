@@ -70,6 +70,7 @@ export interface ArchNode {
   cacheHitRatio: number; // Used by Redis & CDN (0-99)
   ttlSeconds: number;
   isFailed: boolean;
+  injectedLatencyMs?: number; // Chaos latency spike in ms (0-2000)
   forwardPercent?: number; // How much incoming traffic leaves this node (0-5000%, e.g. 2000% = 20x)
   successPercent?: number; // Drives "if pass / if fail" edge branches (0-100)
   asyncPercent?: number; // How much forwarded traffic fans out to queues/events (0-5000%)
@@ -171,6 +172,7 @@ export interface ArchEdge {
   protocol: EdgeProtocol;
   condition?: EdgeCondition;
   multiplier?: number; // Requests sent downstream per incoming request (e.g. 2 = 2x DB calls)
+  isCut?: boolean; // Simulates network partition / severed link without deleting edge
 }
 
 export type HealthStatus = 'healthy' | 'elevated' | 'overloaded' | 'offline';
@@ -893,10 +895,17 @@ export function nodeSupportsFlowField(kind: NodeKind, field: NodeFlowFieldKey): 
 export const MAX_AMPLIFICATION_PERCENT = 5000;
 export const MAX_EDGE_MULTIPLIER = 100;
 export const EDGE_MULTIPLIER_PRESETS = [0.5, 1, 2, 5, 10, 20] as const;
+export const MAX_INJECTED_LATENCY_MS = 2000;
+export const CHAOS_LATENCY_PRESETS = [0, 50, 150, 400, 1000] as const;
 
 export function normalizeEdgeMultiplier(value: number | undefined): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return 1;
   return Math.max(0, Math.min(MAX_EDGE_MULTIPLIER, Math.round(value * 100) / 100));
+}
+
+export function normalizeInjectedLatency(value: number | undefined): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 0;
+  return Math.max(0, Math.min(MAX_INJECTED_LATENCY_MS, Math.round(value)));
 }
 
 function clampPercent(value: number | undefined, fallback: number): number {

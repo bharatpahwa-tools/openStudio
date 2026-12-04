@@ -1,5 +1,4 @@
 import { Component, ElementRef, inject, viewChild } from '@angular/core';
-import { SampleScenarioId } from '../../models/architecture.models';
 import { StudioStore } from '../../state/studio.store';
 
 @Component({
@@ -11,11 +10,6 @@ import { StudioStore } from '../../state/studio.store';
 export class TopBarComponent {
   protected readonly store = inject(StudioStore);
   private readonly projectFileInput = viewChild<ElementRef<HTMLInputElement>>('projectFileInput');
-
-  protected onScenarioChange(event: Event): void {
-    const val = (event.target as HTMLSelectElement).value as SampleScenarioId;
-    this.store.loadScenario(val);
-  }
 
   protected openProjectPicker(): void {
     const el = this.projectFileInput()?.nativeElement;

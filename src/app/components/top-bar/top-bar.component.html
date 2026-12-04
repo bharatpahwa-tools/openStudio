@@ -42,25 +42,6 @@
       <span class="brand-title">scalecanvas</span>
     </button>
     <span class="open-badge">Open · No Login</span>
-
-    <label for="scenario-select" class="visually-hidden">Sample architecture</label>
-    <select
-      id="scenario-select"
-      class="scenario-select"
-      [value]="store.activeScenario()"
-      (change)="onScenarioChange($event)"
-    >
-      <optgroup label="Core Patterns">
-        <option value="ticket-booking">Ticket Booking</option>
-        <option value="url-shortener">URL Shortener</option>
-        <option value="realtime-chat">Real-Time Chat</option>
-      </optgroup>
-      <optgroup label="Complex Architectures">
-        <option value="video-streaming">Video Streaming (13 Nodes)</option>
-        <option value="ecommerce-platform">E-Commerce Platform (12 Nodes)</option>
-        <option value="event-observability">Observability Mesh (12 Nodes)</option>
-      </optgroup>
-    </select>
   </div>
 
   <div class="actions-group">
@@ -109,15 +90,6 @@
     <button
       type="button"
       class="pill-btn pill-tonal"
-      [class.pill-primary]="store.learnMoreKind() !== null && store.learnMoreTab() === 'glossary'"
-      (click)="store.openGlossary()"
-    >
-      Glossary
-    </button>
-
-    <button
-      type="button"
-      class="pill-btn pill-tonal"
       [class.pill-primary]="store.backendDesignOpen()"
       [attr.aria-pressed]="store.backendDesignOpen()"
       (click)="store.toggleBackendDesignDrawer()"
@@ -150,16 +122,22 @@
       Export
     </button>
 
-    <button type="button" class="pill-btn pill-tonal" (click)="store.autoLayoutCanvas()">
-      Auto Layout
-    </button>
-
     <button type="button" class="pill-btn pill-ghost" (click)="store.clearCanvas()">
       Clear
     </button>
 
     <button type="button" class="pill-btn pill-primary" (click)="store.evaluateLocally()">
       Check Design
+    </button>
+
+    <button
+      type="button"
+      class="pill-btn pill-tonal cmd-trigger-btn"
+      title="Open Command Palette (Cmd/Ctrl+K)"
+      aria-label="Open Command Palette"
+      (click)="store.openCommandPalette()"
+    >
+      ⌘K
     </button>
 
     <button

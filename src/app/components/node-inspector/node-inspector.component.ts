@@ -1,5 +1,6 @@
 import { Component, computed, inject } from '@angular/core';
 import {
+  CHAOS_LATENCY_PRESETS,
   EDGE_CONDITION_OPTIONS,
   EDGE_MULTIPLIER_PRESETS,
   EDGE_PROTOCOL_OPTIONS,
@@ -7,6 +8,7 @@ import {
   EdgeProtocol,
   MAX_AMPLIFICATION_PERCENT,
   MAX_EDGE_MULTIPLIER,
+  MAX_INJECTED_LATENCY_MS,
   NodeFlowFieldKey,
   NodeKind,
   nodeSupportsFlowField,
@@ -26,8 +28,10 @@ export class NodeInspectorComponent {
   protected readonly protocolOptions = EDGE_PROTOCOL_OPTIONS;
   protected readonly conditionOptions = EDGE_CONDITION_OPTIONS;
   protected readonly multiplierPresets = EDGE_MULTIPLIER_PRESETS;
+  protected readonly chaosLatencyPresets = CHAOS_LATENCY_PRESETS;
   protected readonly maxAmplification = MAX_AMPLIFICATION_PERCENT;
   protected readonly maxEdgeMultiplier = MAX_EDGE_MULTIPLIER;
+  protected readonly maxInjectedLatency = MAX_INJECTED_LATENCY_MS;
 
   protected readonly roleOptions = computed(() => {
     const node = this.store.selectedNode();
@@ -145,5 +149,13 @@ export class NodeInspectorComponent {
     const parsed = Number(raw);
     if (!Number.isFinite(parsed)) return;
     this.store.setEdgeMultiplier(edgeId, parsed);
+  }
+
+  protected onInjectedLatencyChange(nodeId: string, event: Event): void {
+    const raw = (event.target as HTMLInputElement).value;
+    if (raw === '') return;
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed)) return;
+    this.store.setNodeInjectedLatency(nodeId, parsed);
   }
 }
