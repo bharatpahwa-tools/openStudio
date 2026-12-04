@@ -1,0 +1,61 @@
+<dialog
+  #snapDialog
+  class="snap-dialog"
+  closedby="any"
+  aria-labelledby="snap-dialog-title"
+  (close)="onNativeClose()"
+>
+  <div class="dialog-shell">
+    <div class="dialog-header">
+      <div>
+        <span class="eyebrow">Local Checkpoints</span>
+        <h1 id="snap-dialog-title" class="dialog-title">Architecture Snapshots</h1>
+      </div>
+      <button
+        type="button"
+        class="close-btn"
+        (click)="store.toggleSnapshotsDrawer(false)"
+      >
+        Close
+      </button>
+    </div>
+
+    <div class="snap-toolbar">
+      <p class="snap-desc">
+        Save versions of your architecture to test scaling tweaks or compare before/after chaos injections.
+      </p>
+      <button type="button" class="save-btn" (click)="store.saveSnapshot()">
+        + Save Snapshot Now
+      </button>
+    </div>
+
+    @if (store.snapshots().length === 0) {
+      <div class="empty-snaps">
+        No snapshots saved yet. Click <strong>Save Snapshot Now</strong> to capture your current topology.
+      </div>
+    } @else {
+      <ul class="snap-list">
+        @for (snap of store.snapshots(); track snap.id) {
+          <li class="snap-card">
+            <div class="snap-info">
+              <strong>{{ snap.name }}</strong>
+              <span class="snap-meta">
+                {{ snap.createdAt }} • {{ snap.nodeCount }} nodes • {{ snap.edgeCount }} edges • {{ snap.targetRps.toLocaleString() }} req/s
+              </span>
+            </div>
+            <div class="snap-actions">
+              <span class="score-pill">{{ snap.score }}/100</span>
+              <button
+                type="button"
+                class="restore-btn"
+                (click)="store.restoreSnapshot(snap.id)"
+              >
+                Restore
+              </button>
+            </div>
+          </li>
+        }
+      </ul>
+    }
+  </div>
+</dialog>

@@ -1,0 +1,120 @@
+<dialog
+  #capDialog
+  class="cap-dialog"
+  closedby="any"
+  aria-labelledby="cap-dialog-title"
+  (close)="onNativeClose()"
+>
+  <div class="dialog-shell">
+    <div class="dialog-header">
+      <div>
+        <span class="eyebrow">Back-of-the-Envelope Estimator</span>
+        <h1 id="cap-dialog-title" class="dialog-title">Capacity & QPS Calculator</h1>
+      </div>
+      <button
+        type="button"
+        class="close-btn"
+        (click)="store.toggleCapacityDrawer(false)"
+      >
+        Close
+      </button>
+    </div>
+
+    <form class="cap-form" (submit)="$event.preventDefault()">
+      <div class="field">
+        <label for="cap-dau">Daily Active Users (DAU)</label>
+        <input
+          id="cap-dau"
+          type="number"
+          min="1000"
+          step="100000"
+          [value]="store.capacityInputs().dau"
+          (input)="onNumberChange('dau', $event)"
+        />
+      </div>
+
+      <div class="field">
+        <label for="cap-req">Requests / User / Day</label>
+        <input
+          id="cap-req"
+          type="number"
+          min="1"
+          max="5000"
+          [value]="store.capacityInputs().requestsPerUserPerDay"
+          (input)="onNumberChange('requestsPerUserPerDay', $event)"
+        />
+      </div>
+
+      <div class="field">
+        <label for="cap-peak">Peak Burst Multiplier</label>
+        <input
+          id="cap-peak"
+          type="number"
+          min="1"
+          max="50"
+          [value]="store.capacityInputs().peakMultiplier"
+          (input)="onNumberChange('peakMultiplier', $event)"
+        />
+      </div>
+
+      <div class="field">
+        <label for="cap-read">Read % (vs. Write %)</label>
+        <input
+          id="cap-read"
+          type="number"
+          min="1"
+          max="99"
+          [value]="store.capacityInputs().readPercent"
+          (input)="onNumberChange('readPercent', $event)"
+        />
+      </div>
+
+      <div class="field">
+        <label for="cap-kb">Avg Payload Size (KB)</label>
+        <input
+          id="cap-kb"
+          type="number"
+          min="0.5"
+          step="0.5"
+          [value]="store.capacityInputs().payloadKb"
+          (input)="onNumberChange('payloadKb', $event)"
+        />
+      </div>
+    </form>
+
+    <section class="results-grid" aria-label="Estimated scale targets">
+      <div class="result-card">
+        <span class="r-label">Average QPS</span>
+        <strong class="r-val">{{ store.capacityEstimates().avgRps.toLocaleString() }} req/s</strong>
+      </div>
+      <div class="result-card highlight">
+        <span class="r-label">Peak Burst QPS</span>
+        <strong class="r-val">{{ store.capacityEstimates().peakRps.toLocaleString() }} req/s</strong>
+      </div>
+      <div class="result-card">
+        <span class="r-label">Read / Write Split</span>
+        <strong class="r-val">
+          {{ store.capacityEstimates().readRps.toLocaleString() }} / {{ store.capacityEstimates().writeRps.toLocaleString() }}
+        </strong>
+      </div>
+      <div class="result-card">
+        <span class="r-label">Storage / Year</span>
+        <strong class="r-val">{{ store.capacityEstimates().yearlyStorageTb }} TB</strong>
+      </div>
+      <div class="result-card">
+        <span class="r-label">Hot Cache RAM (20%)</span>
+        <strong class="r-val">{{ store.capacityEstimates().recommendedCacheGb }} GB</strong>
+      </div>
+    </section>
+
+    <div class="dialog-footer">
+      <button
+        type="button"
+        class="apply-btn"
+        (click)="store.applyCapacityPeakToLoadTest()"
+      >
+        Apply {{ store.capacityEstimates().peakRps.toLocaleString() }} req/s to Load Simulator
+      </button>
+    </div>
+  </div>
+</dialog>

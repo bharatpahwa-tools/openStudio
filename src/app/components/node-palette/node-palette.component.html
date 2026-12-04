@@ -1,0 +1,57 @@
+<aside class="palette-panel" aria-label="Infrastructure component palette">
+  <div class="panel-header">
+    <h2 class="panel-title">Components ({{ catalog.length }})</h2>
+    <button
+      type="button"
+      class="collapse-btn"
+      aria-label="Collapse components panel"
+      (click)="store.toggleLeftPanel(false)"
+    >
+      «
+    </button>
+  </div>
+
+  <search class="palette-search">
+    <label for="palette-filter" class="visually-hidden">Filter components</label>
+    <input
+      id="palette-filter"
+      type="search"
+      placeholder="Filter nodes..."
+      [value]="query()"
+      (input)="onQueryInput($event)"
+    />
+  </search>
+
+  <div class="palette-scroll">
+    @for (group of groupedCatalog(); track group.category) {
+      <div class="palette-group">
+        <h3 class="group-heading">{{ group.category }}</h3>
+        <ul class="palette-list">
+          @for (item of group.items; track item.kind) {
+            <li>
+              <button
+                type="button"
+                class="palette-item"
+                draggable="true"
+                (click)="addToCanvas(item.kind)"
+                (dragstart)="onDragStart($event, item)"
+              >
+                <span
+                  class="item-tag"
+                  [style.--node-accent]="item.accentColor"
+                  aria-hidden="true"
+                >
+                  <app-service-icon [kind]="item.kind" [size]="15" />
+                </span>
+                <span class="item-label">{{ item.label }}</span>
+                <span class="item-plus" aria-hidden="true">+</span>
+              </button>
+            </li>
+          }
+        </ul>
+      </div>
+    } @empty {
+      <p class="empty-filter">No matching components.</p>
+    }
+  </div>
+</aside>

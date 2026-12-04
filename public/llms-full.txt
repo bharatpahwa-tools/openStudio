@@ -6,13 +6,13 @@ License / Access: Open browser-native tool, zero authentication required, runs c
 ## Core Capabilities
 
 ### 1. Visual Architecture Canvas
-- **16 Cloud & System Node Categories**:
-  - Edge & Traffic: `client`, `cdn`, `waf`, `rate-limiter`, `load-balancer`, `api-gateway`
-  - Compute & Services: `auth-service`, `app-server`, `worker`
-  - Caching & Messaging: `redis`, `message-queue`, `pubsub`, `notification`
-  - Data & Search: `sql-db`, `nosql-db`, `object-storage`, `search-index`
+- **23 Cloud & System Node Categories**:
+  - Edge & Traffic: `client`, `dns`, `cdn`, `waf`, `rate-limiter`, `load-balancer`, `api-gateway`, `websocket-gateway`
+  - Compute & Services: `auth-service`, `app-server`, `worker`, `stream-processor`
+  - Caching, Messaging & Telemetry: `redis`, `message-queue`, `pub-sub`, `notification`, `monitoring`
+  - Data, Search & AI Storage: `sql-db`, `nosql-db`, `object-storage`, `search-index`, `vector-db`
 - **Multi-Session Tabs**: Maintain multiple independent architecture workspaces simultaneously with create, rename, duplicate, switch, and delete controls.
-- **Canvas Ergonomics**: 4 directional port handles per node, Bezier wires with directional flow animation, zoom/pan controls, minimap navigator, undo/redo history, edge-splice insertion, and deterministic Auto Layout.
+- **Canvas Ergonomics**: 4 directional port handles per node, Bezier wires with directional flow animation, per-edge request multipliers (`0.5x`–`100x`), >100% flow amplification up to `5000%`, zoom/pan controls, minimap navigator, undo/redo history, edge-splice insertion, and deterministic Auto Layout.
 
 ### 2. Simulation & Request Tracing Engine
 - **Load Profiles**: Custom RPS slider (500–35,000 req/s) and presets (`normal`, `peak`, `surge` / `flash-sale`).

@@ -1,0 +1,46 @@
+<div class="studio-layout" [class.header-collapsed]="!store.topBarOpen()">
+  @if (store.topBarOpen()) {
+    <app-top-bar />
+    <app-session-tabs />
+  }
+
+  <main
+    class="studio-workspace"
+    [class.left-collapsed]="!store.leftPanelOpen()"
+    [class.right-collapsed]="
+      !store.rightPanelOpen() &&
+      !store.roundModeOpen() &&
+      !store.requirementsOpen() &&
+      !store.requestTraceOpen()
+    "
+    [class.round-open]="store.roundModeOpen() || store.requirementsOpen()"
+    [class.trace-open]="store.requestTraceOpen()"
+  >
+    @if (store.leftPanelOpen()) {
+      <app-node-palette />
+    }
+    <app-design-canvas />
+    @if (store.requestTraceOpen()) {
+      <app-request-trace-panel />
+    } @else if (store.requirementsOpen()) {
+      <app-requirements-drawer />
+    } @else if (store.roundModeOpen()) {
+      <app-round-drawer />
+    } @else if (store.rightPanelOpen()) {
+      <app-node-inspector />
+    }
+  </main>
+
+  <app-evaluation-dialog />
+  <app-capacity-drawer />
+  <app-cost-drawer />
+  @defer {
+    <app-backend-design-drawer />
+  }
+  <app-snapshots-drawer />
+  <app-export-dialog />
+
+  <div class="visually-hidden" aria-live="polite" aria-atomic="true">
+    {{ store.liveAnnouncement() }}
+  </div>
+</div>

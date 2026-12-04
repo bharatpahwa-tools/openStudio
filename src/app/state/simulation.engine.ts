@@ -19,6 +19,7 @@ import {
   RequestTraceResult,
   SystemTelemetrySummary,
   edgeConditionLabel,
+  normalizeEdgeMultiplier,
   resolveNodeFlow,
 } from '../models/architecture.models';
 
@@ -246,10 +247,14 @@ export function simulateSystemTelemetry(
     if (effectiveOutRps <= 0) continue;
 
     const emitEdge = (edge: ArchEdge, totalRps: number): void => {
-      if (visitedEdges.has(edge.id) || totalRps <= 0) return;
+      const amplifiedRps = totalRps * normalizeEdgeMultiplier(edge.multiplier);
+      if (visitedEdges.has(edge.id) || amplifiedRps <= 0) return;
       visitedEdges.add(edge.id);
-      edgeRpsMap.set(edge.id, Math.round(totalRps));
-      nodeIncomingRps.set(edge.targetId, (nodeIncomingRps.get(edge.targetId) ?? 0) + totalRps);
+      edgeRpsMap.set(edge.id, Math.round(amplifiedRps));
+      nodeIncomingRps.set(
+        edge.targetId,
+        (nodeIncomingRps.get(edge.targetId) ?? 0) + amplifiedRps,
+      );
     };
 
     const conditionalEdges = outEdges.filter(
@@ -676,6 +681,11 @@ export function traceSingleRequest(
         forcedEdge.condition && forcedEdge.condition !== 'always'
           ? `${edgeConditionLabel(forcedEdge.condition)} (forced)`
           : `Forced · ${forcedEdge.label}`;
+    }
+
+    const edgeMult = normalizeEdgeMultiplier(edge.multiplier);
+    if (edgeMult !== 1) {
+      nextBranch = `${nextBranch} · ${edgeMult}× calls`;
     }
 
     const targetKind = nodeMap.get(edge.targetId)?.kind;

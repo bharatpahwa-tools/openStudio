@@ -12,6 +12,7 @@ import {
   SystemTelemetrySummary,
   resolveCloudServicePreset,
 } from '../models/architecture.models';
+import { formatCompactRps as formatRps } from '../utils/format.utils';
 
 const NODE_WIDTH = 276;
 const NODE_HEIGHT = 116;
@@ -45,13 +46,6 @@ function escapeXml(value: string): string {
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&apos;');
-}
-
-function formatRps(rps: number): string {
-  if (rps >= 1000) {
-    return `${(rps / 1000).toFixed(1).replace(/\.0$/, '')}k`;
-  }
-  return `${rps}`;
 }
 
 function companyInitials(companyName: string): string {
@@ -231,12 +225,17 @@ export function buildAnimatedSvg(
         </circle>`
           : '';
 
+      const multLabel =
+        typeof item.edge.multiplier === 'number' && item.edge.multiplier !== 1
+          ? ` (${item.edge.multiplier}×)`
+          : '';
+      const baseLabel = `${item.edge.label || 'Edge'}${multLabel}`;
       const pillText =
         item.status === 'broken'
-          ? `${item.edge.label || 'Edge'} · DOWN`
+          ? `${baseLabel} · DOWN`
           : item.rps > 0
-            ? `${item.edge.label || 'Edge'} · ${formatRps(item.rps)}/s`
-            : item.edge.label || 'Edge';
+            ? `${baseLabel} · ${formatRps(item.rps)}/s`
+            : baseLabel;
       const pillWidth = Math.max(70, pillText.length * 6.4 + 20);
 
       return `
@@ -530,9 +529,13 @@ export function buildBrandedReportHtml(
       const src = nodeMap.get(edge.sourceId)?.label ?? edge.sourceId;
       const dst = nodeMap.get(edge.targetId)?.label ?? edge.targetId;
       const rps = telemetry.edgeMetrics[edge.id]?.rps ?? 0;
+      const multSuffix =
+        typeof edge.multiplier === 'number' && edge.multiplier !== 1
+          ? ` (${edge.multiplier}×)`
+          : '';
       return `<tr>
         <td>${escapeXml(src)} → ${escapeXml(dst)}</td>
-        <td>${escapeXml(edge.label || 'Connection')}</td>
+        <td>${escapeXml(edge.label || 'Connection')}${multSuffix}</td>
         <td>${escapeXml(edge.protocol)}</td>
         <td>${rps.toLocaleString()} req/s</td>
       </tr>`;
@@ -1133,7 +1136,9 @@ export function buildMermaidDiagram(nodes: ArchNode[], edges: ArchEdge[]): strin
     lines.push(`  ${safeId(node.id)}["${label}"]`);
   }
   for (const edge of edges) {
-    const edgeText = safeText(edge.label || edge.protocol);
+    const multSuffix =
+      typeof edge.multiplier === 'number' && edge.multiplier !== 1 ? ` (${edge.multiplier}x)` : '';
+    const edgeText = safeText(`${edge.label || edge.protocol}${multSuffix}`);
     lines.push(`  ${safeId(edge.sourceId)} -->|${edgeText}| ${safeId(edge.targetId)}`);
   }
   return lines.join('\n');

@@ -1,5 +1,7 @@
 import { TestBed } from '@angular/core/testing';
+import { Router } from '@angular/router';
 import { App } from './app';
+import { appConfig } from './app.config';
 import { StudioStore } from './state/studio.store';
 
 describe('App', () => {
@@ -7,12 +9,15 @@ describe('App', () => {
     localStorage.clear();
     await TestBed.configureTestingModule({
       imports: [App],
+      providers: appConfig.providers,
     }).compileComponents();
+    await TestBed.inject(Router).navigateByUrl('/');
   });
 
-  it('renders the scalecanvas landing website with attribution and launches the simulator', async () => {
+  it('renders the scalecanvas landing website with attribution and launches the canvas route', async () => {
     const fixture = TestBed.createComponent(App);
     const store = TestBed.inject(StudioStore);
+    const router = TestBed.inject(Router);
     await fixture.whenStable();
     const compiled = fixture.nativeElement as HTMLElement;
 
@@ -23,9 +28,12 @@ describe('App', () => {
 
     const launchBtn = compiled.querySelector('.hero-cta-row .cta-primary') as HTMLButtonElement;
     launchBtn.click();
+    await fixture.whenStable();
     fixture.detectChanges();
 
     expect(store.activeView()).toBe('studio');
+    expect(router.url).toBe('/canvas');
+    expect(compiled.querySelector('app-workspace-shell')).toBeTruthy();
     expect(compiled.querySelector('app-design-canvas')).toBeTruthy();
   });
 
@@ -71,16 +79,20 @@ describe('App', () => {
   it('returns to the scalecanvas landing website from the top bar brand button', async () => {
     const fixture = TestBed.createComponent(App);
     const store = TestBed.inject(StudioStore);
+    const router = TestBed.inject(Router);
     store.launchSimulator();
     await fixture.whenStable();
 
+    expect(router.url).toBe('/canvas');
     const compiled = fixture.nativeElement as HTMLElement;
     const homeBtn = compiled.querySelector('.brand-home-btn') as HTMLButtonElement;
     expect(homeBtn).toBeTruthy();
     homeBtn.click();
+    await fixture.whenStable();
     fixture.detectChanges();
 
     expect(store.activeView()).toBe('landing');
+    expect(router.url).toBe('/');
     expect(compiled.querySelector('app-landing-page')).toBeTruthy();
   });
 

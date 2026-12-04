@@ -1,0 +1,130 @@
+<aside class="requirements-panel" aria-label="Requirements and SLO checklist">
+  <div class="panel-header">
+    <div>
+      <span class="eyebrow">Scope · FR / NFR</span>
+      <h2 class="panel-title">Requirements</h2>
+    </div>
+    <div class="header-right-actions">
+      @if (store.roundTimerRunning()) {
+        <span class="timer-chip">{{ store.roundFormattedTime() }}</span>
+      }
+      <button type="button" class="switch-btn" (click)="store.toggleRoundMode(true)">
+        Round
+      </button>
+      <button
+        type="button"
+        class="close-btn"
+        aria-label="Close requirements checklist"
+        (click)="store.toggleRequirements(false)"
+      >
+        ×
+      </button>
+    </div>
+  </div>
+
+  <section class="readiness-card" aria-label="Requirements readiness">
+    <div class="readiness-head">
+      <span>Readiness</span>
+      <strong>{{ store.roundReadiness().pct }}%</strong>
+    </div>
+    <div class="readiness-track" aria-hidden="true">
+      <div class="readiness-fill" [style.width.%]="store.roundReadiness().pct"></div>
+    </div>
+    <p class="readiness-hint">
+      {{ store.roundReadiness().checked }}/{{ store.roundReadiness().total }} items verified
+    </p>
+  </section>
+
+  <div class="checklist-scroll">
+    <section class="req-section" aria-labelledby="fr-heading">
+      <div class="req-header">
+        <h3 id="fr-heading">Functional Requirements</h3>
+        <span class="req-count">{{ frStats().checked }}/{{ frStats().total }}</span>
+      </div>
+
+      <ul class="req-list">
+        @for (item of functionalItems(); track item.id) {
+          <li class="req-row" [class.checked]="item.checked">
+            <label class="req-label">
+              <input
+                type="checkbox"
+                [checked]="item.checked"
+                (change)="store.toggleRoundItem(item.id)"
+              />
+              <span>{{ item.text }}</span>
+            </label>
+            <button
+              type="button"
+              class="del-btn"
+              [attr.aria-label]="'Remove ' + item.text"
+              (click)="store.removeRoundItem(item.id)"
+            >
+              ×
+            </button>
+          </li>
+        }
+      </ul>
+
+      <form class="add-req-form" (submit)="submitFunctional($event)">
+        <input
+          type="text"
+          placeholder="+ Add functional requirement..."
+          maxlength="120"
+          [value]="frDraft()"
+          (input)="frDraft.set($any($event.target).value)"
+        />
+        <button type="submit" class="add-mini-btn">Add</button>
+      </form>
+    </section>
+
+    <section class="req-section" aria-labelledby="nfr-heading">
+      <div class="req-header">
+        <h3 id="nfr-heading">Non-Functional &amp; SLOs</h3>
+        <span class="req-count">{{ nfrStats().checked }}/{{ nfrStats().total }}</span>
+      </div>
+
+      <ul class="req-list">
+        @for (item of nonFunctionalItems(); track item.id) {
+          <li class="req-row" [class.checked]="item.checked">
+            <label class="req-label">
+              <input
+                type="checkbox"
+                [checked]="item.checked"
+                (change)="store.toggleRoundItem(item.id)"
+              />
+              <span>{{ item.text }}</span>
+            </label>
+            <button
+              type="button"
+              class="del-btn"
+              [attr.aria-label]="'Remove ' + item.text"
+              (click)="store.removeRoundItem(item.id)"
+            >
+              ×
+            </button>
+          </li>
+        }
+      </ul>
+
+      <form class="add-req-form" (submit)="submitNonFunctional($event)">
+        <input
+          type="text"
+          placeholder="+ Add NFR / SLO target..."
+          maxlength="120"
+          [value]="nfrDraft()"
+          (input)="nfrDraft.set($any($event.target).value)"
+        />
+        <button type="submit" class="add-mini-btn">Add</button>
+      </form>
+    </section>
+  </div>
+
+  <div class="panel-footer">
+    <button type="button" class="foot-btn" (click)="store.setLoadProfile('flash-sale')">
+      Stress Spike
+    </button>
+    <button type="button" class="foot-btn primary" (click)="store.evaluateLocally()">
+      Check Design
+    </button>
+  </div>
+</aside>

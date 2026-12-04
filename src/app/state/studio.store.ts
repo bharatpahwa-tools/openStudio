@@ -1,4 +1,6 @@
-import { Injectable, computed, effect, signal, untracked } from '@angular/core';
+import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Router } from '@angular/router';
+import { AnalyticsService } from '../services/analytics.service';
 import {
   ApiAuth,
   ApiEndpoint,
@@ -20,7 +22,9 @@ import {
   InfraCostConfig,
   LOAD_PROFILE_RPS,
   LoadProfile,
+  MAX_AMPLIFICATION_PERCENT,
   MockEvaluationResult,
+  normalizeEdgeMultiplier,
   NodeFlowFieldKey,
   NodeFlowValues,
   NodeKind,
@@ -101,6 +105,8 @@ function isLegacyDefaultRequirement(item: RoundChecklistItem): boolean {
 
 @Injectable({ providedIn: 'root' })
 export class StudioStore {
+  private readonly router = inject(Router, { optional: true });
+  private readonly analytics = inject(AnalyticsService, { optional: true });
   private nextIdCounter = 200;
 
   readonly activeView = signal<'landing' | 'studio'>('landing');
@@ -351,6 +357,7 @@ export class StudioStore {
     this.applyWorkspace(session);
     this.activeSessionId.set(session.id);
     this.persistSessionsToStorage();
+    this.analytics?.track('create_session', { totalSessions: this.sessions().length });
     this.announce(`Created new session “${session.name}”.`);
     return session;
   }
@@ -732,15 +739,77 @@ export class StudioStore {
     return JSON.stringify(file, null, 2);
   }
 
-  importProjectJson(rawJson: string): boolean {
+  async importProjectFile(file: File): Promise<boolean> {
     try {
-      const parsed = JSON.parse(rawJson) as Partial<SavedProjectFile>;
-      if (!Array.isArray(parsed.nodes) || !Array.isArray(parsed.edges)) {
+      const text =
+        typeof file.text === 'function'
+          ? await file.text()
+          : await new Promise<string>((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () =>
+                typeof reader.result === 'string'
+                  ? resolve(reader.result)
+                  : reject(new Error('Invalid file result'));
+              reader.onerror = () => reject(new Error('File read error'));
+              reader.readAsText(file);
+            });
+      return this.importProjectJson(text);
+    } catch {
+      this.announce('Unable to read the selected project file.');
+      return false;
+    }
+  }
+
+  importProjectJson(rawInput: string): boolean {
+    try {
+      const normalized = this.extractImportJsonText(rawInput);
+      if (!normalized) {
+        this.announce('Unable to import project: file is empty.');
         return false;
       }
+
+      const parsed = JSON.parse(normalized) as Partial<SavedProjectFile> &
+        Partial<PersistedStudioSessions> & {
+          sessions?: StudioSession[];
+        };
+
+      if (Array.isArray(parsed.sessions) && parsed.sessions.length > 0) {
+        const importedSessions = parsed.sessions
+          .filter((session) => session && Array.isArray(session.nodes))
+          .map((session) => ({
+            ...this.normalizeSession(session),
+            nodes: this.normalizeImportedNodes(session.nodes),
+            edges: this.normalizeImportedEdges(session.edges ?? []),
+          }));
+        if (importedSessions.length === 0) {
+          this.announce('Unable to import project: session file contains no valid nodes.');
+          return false;
+        }
+        const active =
+          importedSessions.find((s) => s.id === parsed.activeSessionId) ?? importedSessions[0];
+        this.sessions.set(importedSessions);
+        this.applyWorkspace(active);
+        this.activeSessionId.set(active.id);
+        this.persistSessionsToStorage();
+        this.announce(`Imported ${importedSessions.length} session(s) from project file.`);
+        return true;
+      }
+
+      if (!Array.isArray(parsed.nodes)) {
+        this.announce('Unable to import project: missing architecture nodes array.');
+        return false;
+      }
+
+      const importedNodes = this.normalizeImportedNodes(parsed.nodes);
+      const importedEdges = this.normalizeImportedEdges(
+        Array.isArray(parsed.edges) ? parsed.edges : [],
+      );
+
       this.stopRequestTrace();
-      this.nodes.set(parsed.nodes);
-      this.edges.set(parsed.edges);
+      this.pastHistory.set([]);
+      this.futureHistory.set([]);
+      this.nodes.set(importedNodes);
+      this.edges.set(importedEdges);
       if (typeof parsed.targetRps === 'number' && parsed.targetRps > 0) {
         this.setCustomRps(parsed.targetRps);
       }
@@ -757,14 +826,113 @@ export class StudioStore {
       );
       this.apiEndpoints.set(Array.isArray(parsed.apiEndpoints) ? parsed.apiEndpoints : []);
       this.dataEntities.set(Array.isArray(parsed.dataEntities) ? parsed.dataEntities : []);
-      this.selectedNodeId.set(parsed.nodes[0]?.id ?? null);
+      this.selectedNodeId.set(importedNodes[0]?.id ?? null);
       this.selectedEdgeId.set(null);
       this.saveActiveWorkspace();
-      this.announce('Loaded architecture project from JSON file.');
+      this.announce(`Imported project (${importedNodes.length} nodes, ${importedEdges.length} edges).`);
+      this.analytics?.track('import_project', {
+        nodes: importedNodes.length,
+        edges: importedEdges.length,
+      });
       return true;
     } catch {
+      this.announce('Unable to import project: invalid JSON format.');
       return false;
     }
+  }
+
+  private extractImportJsonText(rawInput: string): string {
+    const trimmed = rawInput.replace(/^\uFEFF/, '').trim();
+    if (!trimmed) return '';
+    const hashIdx = trimmed.indexOf('#s=');
+    if (!trimmed.startsWith('{') && !trimmed.startsWith('[') && hashIdx >= 0) {
+      const decoded = this.decodeSharePayload(trimmed.slice(hashIdx + 3));
+      if (decoded) return decoded;
+    }
+    return trimmed;
+  }
+
+  private decodeSharePayload(encoded: string): string | null {
+    try {
+      const base64 = encoded.trim().replace(/-/g, '+').replace(/_/g, '/');
+      const pad = base64.length % 4 === 0 ? '' : '='.repeat(4 - (base64.length % 4));
+      const binary = atob(base64 + pad);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      return new TextDecoder().decode(bytes);
+    } catch {
+      return null;
+    }
+  }
+
+  private normalizeImportedNodes(rawNodes: ArchNode[]): ArchNode[] {
+    return rawNodes
+      .filter((node) => node && typeof node.id === 'string')
+      .map((node, index) => {
+        const validKind = PALETTE_CATALOG.some((item) => item.kind === node.kind)
+          ? node.kind
+          : 'app-server';
+        const meta = this.getPaletteMeta(validKind);
+        const defaultSvc = resolveCloudServicePreset(validKind, node.serviceId);
+        return {
+          ...node,
+          kind: validKind,
+          label: typeof node.label === 'string' && node.label.trim() ? node.label : meta.label,
+          serviceId: node.serviceId ?? defaultSvc.id,
+          serviceName: node.serviceName ?? defaultSvc.name,
+          x: typeof node.x === 'number' && Number.isFinite(node.x) ? node.x : 120 + (index % 4) * 220,
+          y:
+            typeof node.y === 'number' && Number.isFinite(node.y)
+              ? node.y
+              : 120 + Math.floor(index / 4) * 140,
+          replicas:
+            typeof node.replicas === 'number' && Number.isFinite(node.replicas)
+              ? Math.max(1, node.replicas)
+              : meta.defaultReplicas,
+          capacityPerReplica:
+            typeof node.capacityPerReplica === 'number' && Number.isFinite(node.capacityPerReplica)
+              ? Math.max(100, node.capacityPerReplica)
+              : meta.defaultCapacityPerReplica,
+          costPerReplica:
+            typeof node.costPerReplica === 'number' && Number.isFinite(node.costPerReplica)
+              ? Math.max(0, node.costPerReplica)
+              : (defaultSvc.suggestedCostPerReplica ?? meta.costPerReplica),
+          role: typeof node.role === 'string' ? node.role : meta.defaultRole,
+          notes: typeof node.notes === 'string' ? node.notes : meta.defaultNotes,
+          cacheHitRatio:
+            typeof node.cacheHitRatio === 'number' && Number.isFinite(node.cacheHitRatio)
+              ? node.cacheHitRatio
+              : 0,
+          ttlSeconds:
+            typeof node.ttlSeconds === 'number' && Number.isFinite(node.ttlSeconds)
+              ? node.ttlSeconds
+              : 0,
+          isFailed: Boolean(node.isFailed),
+        };
+      });
+  }
+
+  private normalizeImportedEdges(rawEdges: ArchEdge[]): ArchEdge[] {
+    return rawEdges
+      .filter(
+        (edge) =>
+          edge &&
+          typeof edge.id === 'string' &&
+          typeof edge.sourceId === 'string' &&
+          typeof edge.targetId === 'string',
+      )
+      .map((edge) => ({
+        ...edge,
+        label: typeof edge.label === 'string' ? edge.label : 'Sync Call',
+        protocol: edge.protocol ?? 'sync-http',
+        condition: edge.condition ?? 'always',
+        multiplier:
+          typeof edge.multiplier === 'number' && Number.isFinite(edge.multiplier)
+            ? normalizeEdgeMultiplier(edge.multiplier)
+            : edge.multiplier,
+      }));
   }
 
   buildShareUrl(): string {
@@ -798,30 +966,21 @@ export class StudioStore {
     if (typeof window === 'undefined') {
       return `#s=${base64url}`;
     }
-    return `${window.location.origin}${window.location.pathname}#s=${base64url}`;
+    return `${window.location.origin}/canvas#s=${base64url}`;
   }
 
   private hydrateFromUrlHash(): boolean {
     if (typeof window === 'undefined') return false;
     const hash = window.location.hash;
     if (!hash.startsWith('#s=')) return false;
-    try {
-      const base64 = hash.slice(3).replace(/-/g, '+').replace(/_/g, '/');
-      const pad = base64.length % 4 === 0 ? '' : '='.repeat(4 - (base64.length % 4));
-      const binary = atob(base64 + pad);
-      const bytes = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i++) {
-        bytes[i] = binary.charCodeAt(i);
-      }
-      const json = new TextDecoder().decode(bytes);
-      const ok = this.importProjectJson(json);
-      if (ok) {
-        this.activeView.set('studio');
-      }
-      return ok;
-    } catch {
-      return false;
+    const json = this.decodeSharePayload(hash.slice(3));
+    if (!json) return false;
+    const ok = this.importProjectJson(json);
+    if (ok) {
+      this.activeView.set('studio');
+      void this.router?.navigateByUrl(`/canvas${hash}`);
     }
+    return ok;
   }
 
   snapshotForUndo(): void {
@@ -1017,12 +1176,30 @@ export class StudioStore {
       this.loadScenario(scenario);
     }
     this.activeView.set('studio');
+    void this.router?.navigate(['/canvas']);
+    this.analytics?.track('launch_canvas', { scenario: this.activeScenario() });
     this.announce('Launched scalecanvas System Design Simulator.');
   }
 
   goHome(): void {
     this.activeView.set('landing');
+    void this.router?.navigate(['/']);
     this.announce('Returned to scalecanvas home page.');
+  }
+
+  syncRouteView(url: string, hash = ''): void {
+    if (hash.startsWith('#s=')) {
+      this.activeView.set('studio');
+      if (!url.startsWith('/canvas')) {
+        void this.router?.navigateByUrl(`/canvas${hash}`);
+      }
+      return;
+    }
+    const cleanPath = url.split('#')[0].split('?')[0];
+    const nextView = cleanPath === '/canvas' || cleanPath === '/studio' ? 'studio' : 'landing';
+    if (this.activeView() !== nextView) {
+      this.activeView.set(nextView);
+    }
   }
 
   getPaletteMeta(kind: NodeKind): PaletteItem {
@@ -1085,6 +1262,10 @@ export class StudioStore {
     this.requestTraceOpen.set(trace.hops.length > 0);
     this.requestTracePlaying.set(trace.hops.length > 1);
     this.restartRequestTraceTimer();
+    this.analytics?.track('start_request_trace', {
+      hops: trace.hops.length,
+      outcome: trace.outcome,
+    });
     this.announce(
       trace.hops.length > 0
         ? `Tracing one request through ${trace.hops.length} hop(s).`
@@ -1578,6 +1759,13 @@ export class StudioStore {
           value !== undefined
             ? Math.max(0, Math.min(100, Math.round(Number(value) || 0)))
             : current;
+        const nextFlowPercent = (
+          value: number | undefined,
+          current: number | undefined,
+        ): number | undefined =>
+          value !== undefined
+            ? Math.max(0, Math.min(MAX_AMPLIFICATION_PERCENT, Math.round(Number(value) || 0)))
+            : current;
         return {
           ...node,
           ...patch,
@@ -1585,10 +1773,10 @@ export class StudioStore {
           capacityPerReplica: nextCap,
           costPerReplica: nextCost,
           cacheHitRatio: nextCacheHit,
-          forwardPercent: nextPercent(patch.forwardPercent, node.forwardPercent),
+          forwardPercent: nextFlowPercent(patch.forwardPercent, node.forwardPercent),
           successPercent: nextPercent(patch.successPercent, node.successPercent),
-          asyncPercent: nextPercent(patch.asyncPercent, node.asyncPercent),
-          storagePercent: nextPercent(patch.storagePercent, node.storagePercent),
+          asyncPercent: nextFlowPercent(patch.asyncPercent, node.asyncPercent),
+          storagePercent: nextFlowPercent(patch.storagePercent, node.storagePercent),
           readPercent: nextPercent(patch.readPercent, node.readPercent),
           consumePercent: nextPercent(patch.consumePercent, node.consumePercent),
         };
@@ -1597,7 +1785,11 @@ export class StudioStore {
   }
 
   updateNodeFlowField(id: string, field: NodeFlowFieldKey, value: number): void {
-    const clamped = Math.max(0, Math.min(100, Math.round(Number(value) || 0)));
+    const maxVal =
+      field === 'forwardPercent' || field === 'asyncPercent' || field === 'storagePercent'
+        ? MAX_AMPLIFICATION_PERCENT
+        : 100;
+    const clamped = Math.max(0, Math.min(maxVal, Math.round(Number(value) || 0)));
     this.nodes.update((list) =>
       list.map((node) => (node.id === id ? { ...node, [field]: clamped } : node)),
     );
@@ -1608,6 +1800,7 @@ export class StudioStore {
     if (!target) return;
     const nextState = !target.isFailed;
     this.updateNode(id, { isFailed: nextState });
+    this.analytics?.track('toggle_chaos', { kind: target.kind, offline: nextState });
     this.announce(
       nextState
         ? `Chaos injected: ${target.label} marked OFFLINE.`
@@ -1681,6 +1874,7 @@ export class StudioStore {
       targetPort: edge.targetPort ?? 'left',
       label: edge.label,
       protocol: edge.protocol,
+      multiplier: edge.multiplier,
     };
 
     this.nodes.update((list) => [...list, inserted]);
@@ -1757,9 +1951,29 @@ export class StudioStore {
     return edge;
   }
 
-  updateEdge(id: string, patch: Partial<Pick<ArchEdge, 'label' | 'protocol' | 'condition'>>): void {
+  updateEdge(
+    id: string,
+    patch: Partial<Pick<ArchEdge, 'label' | 'protocol' | 'condition' | 'multiplier'>>,
+  ): void {
     this.edges.update((list) =>
-      list.map((edge) => (edge.id === id ? { ...edge, ...patch } : edge)),
+      list.map((edge) => {
+        if (edge.id !== id) return edge;
+        const nextMult =
+          patch.multiplier !== undefined
+            ? normalizeEdgeMultiplier(patch.multiplier)
+            : edge.multiplier;
+        return { ...edge, ...patch, multiplier: nextMult };
+      }),
+    );
+  }
+
+  setEdgeMultiplier(id: string, multiplier: number): void {
+    const normalized = normalizeEdgeMultiplier(multiplier);
+    this.updateEdge(id, { multiplier: normalized });
+    this.announce(
+      normalized === 1
+        ? 'Edge request multiplier reset to 1×.'
+        : `Edge request multiplier set to ${normalized}× per request.`,
     );
   }
 

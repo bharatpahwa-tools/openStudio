@@ -1,0 +1,98 @@
+<dialog
+  #evalDialog
+  class="eval-dialog"
+  closedby="any"
+  aria-labelledby="eval-dialog-title"
+  (close)="onNativeClose()"
+>
+  @if (store.evaluationResult(); as result) {
+    <div class="dialog-shell">
+      <div class="dialog-header">
+        <div>
+          <span class="eyebrow">Deterministic Architecture Check · Client-Side</span>
+          <h1 id="eval-dialog-title" class="dialog-title">Architecture Feedback</h1>
+        </div>
+        <button
+          type="button"
+          class="close-btn"
+          autofocus
+          aria-label="Close evaluation dialog"
+          (click)="closeDialog()"
+        >
+          Close
+        </button>
+      </div>
+
+      <div class="score-hero">
+        <div class="score-ring">
+          <span class="score-number">{{ result.overallScore }}</span>
+          <span class="score-denom">/ 100</span>
+        </div>
+
+        <div class="score-meta">
+          <div class="badge-row">
+            <span class="tier-badge">{{ result.tier }}</span>
+            <span class="verified-badge">Local Topology Rubric</span>
+          </div>
+          <p class="score-summary">{{ result.summary }}</p>
+        </div>
+      </div>
+
+      <section class="metrics-section" aria-label="Rubric category scores">
+        <h2 class="section-heading">Rubric Breakdown</h2>
+        <div class="metrics-grid">
+          @for (metric of result.metrics; track metric.label) {
+            <div class="metric-card">
+              <div class="metric-top">
+                <span class="metric-label">{{ metric.label }}</span>
+                <span class="metric-score">{{ metric.score }} / {{ metric.maxScore }}</span>
+              </div>
+              <div class="progress-track" aria-hidden="true">
+                <div
+                  class="progress-fill"
+                  [style.width.%]="(metric.score / metric.maxScore) * 100"
+                ></div>
+              </div>
+              <p class="metric-detail">{{ metric.detail }}</p>
+            </div>
+          }
+        </div>
+      </section>
+
+      <div class="feedback-columns">
+        <section class="feedback-box">
+          <h2 class="section-heading">Strengths</h2>
+          @if (result.strengths.length > 0) {
+            <ul>
+              @for (item of result.strengths; track item) {
+                <li>{{ item }}</li>
+              }
+            </ul>
+          } @else {
+            <p class="muted-note">Add and connect core tiers to unlock strengths.</p>
+          }
+        </section>
+
+        <section class="feedback-box">
+          <h2 class="section-heading">Suggested Improvements</h2>
+          @if (result.gaps.length > 0) {
+            <ul>
+              @for (item of result.gaps; track item) {
+                <li>{{ item }}</li>
+              }
+            </ul>
+          } @else {
+            <p class="muted-note">No major structural gaps detected in this mock pass.</p>
+          }
+        </section>
+      </div>
+
+      <div class="dialog-footer">
+        <span class="timestamp">Evaluated locally at {{ result.evaluatedAt }}</span>
+        <button type="button" class="done-btn" (click)="closeDialog()">
+          Back to Canvas
+        </button>
+      </div>
+    </div>
+  }
+</dialog>

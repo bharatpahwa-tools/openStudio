@@ -1,0 +1,175 @@
+<dialog
+  #costDialog
+  class="cost-dialog"
+  closedby="any"
+  aria-labelledby="cost-dialog-title"
+  (close)="onNativeClose()"
+>
+  <div class="dialog-shell">
+    <div class="dialog-header">
+      <div>
+        <span class="eyebrow">Architecture-Aware Cost Estimator</span>
+        <h1 id="cost-dialog-title" class="dialog-title">Infrastructure Cost Calculator</h1>
+      </div>
+      <button
+        type="button"
+        class="close-btn"
+        (click)="store.toggleCostDrawer(false)"
+      >
+        Close
+      </button>
+    </div>
+
+    <!-- Architecture & Cloud Deployment Settings -->
+    <section class="config-grid" aria-label="Deployment architecture settings">
+      <div class="field">
+        <label for="cost-arch-profile">Architecture Type</label>
+        <select
+          id="cost-arch-profile"
+          [value]="store.costConfig().architectureProfile"
+          (change)="onProfileChange($event)"
+        >
+          @for (p of profiles; track p.id) {
+            <option [value]="p.id">{{ p.label }}</option>
+          }
+        </select>
+        <span class="field-note">{{ activeProfileDescription() }}</span>
+      </div>
+
+      <div class="field">
+        <label for="cost-az-mode">Redundancy / Availability</label>
+        <select
+          id="cost-az-mode"
+          [value]="store.costConfig().azMode"
+          (change)="onAzChange($event)"
+        >
+          <option value="single-az">Single-AZ (1.0x)</option>
+          <option value="multi-az">Multi-AZ HA (1.35x)</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="cost-egress-tb">Monthly Egress (TB)</label>
+        <input
+          id="cost-egress-tb"
+          type="number"
+          min="0"
+          max="5000"
+          step="1"
+          [value]="store.costConfig().monthlyEgressTb"
+          (input)="onNumberConfig('monthlyEgressTb', $event)"
+        />
+      </div>
+
+      <div class="field">
+        <label for="cost-egress-rate">Egress Rate ($/TB)</label>
+        <input
+          id="cost-egress-rate"
+          type="number"
+          min="0"
+          max="1000"
+          step="5"
+          [value]="store.costConfig().egressRatePerTbUsd"
+          (input)="onNumberConfig('egressRatePerTbUsd', $event)"
+        />
+      </div>
+    </section>
+
+    <!-- Cost KPI Summary -->
+    <section class="kpi-strip" aria-label="Estimated infrastructure totals">
+      <div class="kpi-card highlight">
+        <span class="k-label">Monthly Total</span>
+        <strong class="k-val">${{ store.costBreakdown().totalMonthlyUsd.toLocaleString() }}/mo</strong>
+      </div>
+      <div class="kpi-card">
+        <span class="k-label">Annual Run Rate</span>
+        <strong class="k-val">${{ store.costBreakdown().totalAnnualUsd.toLocaleString() }}/yr</strong>
+      </div>
+      <div class="kpi-card">
+        <span class="k-label">Cost / 1M Req</span>
+        <strong class="k-val">${{ store.costBreakdown().costPerMillionRequestsUsd }}</strong>
+      </div>
+      <div class="kpi-card">
+        <span class="k-label">Egress + Control</span>
+        <strong class="k-val">
+          ${{ (store.costBreakdown().egressMonthlyUsd + store.costBreakdown().controlPlaneMonthlyUsd).toLocaleString() }}/mo
+        </strong>
+      </div>
+    </section>
+
+    <!-- Category Distribution -->
+    <section class="category-bars" aria-label="Cost by category">
+      @for (cat of store.costBreakdown().byCategory; track cat.category) {
+        <div class="cat-item">
+          <div class="cat-top">
+            <span>{{ cat.category }}</span>
+            <strong>${{ cat.amountUsd.toLocaleString() }} ({{ cat.pct }}%)</strong>
+          </div>
+          <div class="cat-track" aria-hidden="true">
+            <div class="cat-fill" [style.width.%]="cat.pct"></div>
+          </div>
+        </div>
+      }
+    </section>
+
+    <!-- Per-Service Editable Cost Table -->
+    <section class="table-section" aria-label="Per-service costing">
+      <div class="table-header-row">
+        <h2 class="section-title">Service Unit Costing ({{ store.costBreakdown().nodeItems.length }} Services)</h2>
+        <button type="button" class="reset-btn" (click)="store.resetServiceCosts()">
+          Reset Unit Defaults
+        </button>
+      </div>
+
+      @if (store.costBreakdown().nodeItems.length === 0) {
+        <p class="empty-msg">Add infrastructure nodes on the canvas to configure service costing.</p>
+      } @else {
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Service</th>
+                <th>Category</th>
+                <th>Replicas</th>
+                <th>Unit Cost ($/replica)</th>
+                <th>Est. Monthly</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (item of store.costBreakdown().nodeItems; track item.nodeId) {
+                <tr>
+                  <td><strong>{{ item.label }}</strong></td>
+                  <td class="muted">{{ item.category }}</td>
+                  <td>
+                    <input
+                      type="number"
+                      class="cell-input"
+                      min="1"
+                      max="64"
+                      [attr.aria-label]="'Replicas for ' + item.label"
+                      [value]="item.replicas"
+                      (input)="onNodeReplicas(item.nodeId, $event)"
+                    />
+                  </td>
+                  <td>
+                    <input
+                      type="number"
+                      class="cell-input"
+                      min="0"
+                      max="50000"
+                      step="10"
+                      [attr.aria-label]="'Unit cost per replica for ' + item.label"
+                      [value]="item.unitCostUsd"
+                      (input)="onNodeCost(item.nodeId, $event)"
+                    />
+                  </td>
+                  <td class="num-col"><strong>${{ item.monthlyTotalUsd.toLocaleString() }}</strong></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </section>
+  </div>
+</dialog>

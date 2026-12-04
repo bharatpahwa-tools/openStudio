@@ -1,0 +1,394 @@
+<dialog
+  #designDialog
+  class="design-dialog"
+  closedby="any"
+  aria-labelledby="design-dialog-title"
+  (close)="onNativeClose()"
+>
+  <div class="dialog-shell">
+    <div class="dialog-header">
+      <div>
+        <span class="eyebrow">Backend Blueprint</span>
+        <h1 id="design-dialog-title" class="dialog-title">API &amp; Data Design</h1>
+        <p class="dialog-sub">
+          Keep the HLD on the canvas. Define the contracts and storage model here.
+        </p>
+      </div>
+      <div class="header-actions">
+        <button type="button" class="ghost-btn" (click)="copyMarkdown()">
+          {{ copied() ? 'Copied' : 'Copy spec' }}
+        </button>
+        <button
+          type="button"
+          class="close-btn"
+          (click)="store.toggleBackendDesignDrawer(false)"
+        >
+          Close
+        </button>
+      </div>
+    </div>
+
+    <div class="tab-row" role="tablist" aria-label="Backend blueprint sections">
+      <button
+        type="button"
+        class="tab-btn"
+        role="tab"
+        [class.active]="tab() === 'api'"
+        [attr.aria-selected]="tab() === 'api'"
+        (click)="tab.set('api')"
+      >
+        APIs <span class="tab-count">{{ store.apiEndpointCount() }}</span>
+      </button>
+      <button
+        type="button"
+        class="tab-btn"
+        role="tab"
+        [class.active]="tab() === 'data'"
+        [attr.aria-selected]="tab() === 'data'"
+        (click)="tab.set('data')"
+      >
+        Entities <span class="tab-count">{{ store.dataEntityCount() }}</span>
+      </button>
+    </div>
+
+    @if (tab() === 'api') {
+      <section class="tab-body" role="tabpanel" aria-label="API endpoints">
+        <aside class="list-pane">
+          <div class="pane-head">
+            <span>{{ store.apiEndpointCount() }} endpoints</span>
+            <button type="button" class="add-btn" (click)="addApi()">+ Add</button>
+          </div>
+          @if (store.apiEndpoints().length === 0) {
+            <div class="empty-state">No endpoints yet. Add one, or load a sample scenario.</div>
+          } @else {
+            <ul class="item-list">
+              @for (endpoint of store.apiEndpoints(); track endpoint.id) {
+                <li>
+                  <button
+                    type="button"
+                    class="item-row"
+                    [class.selected]="endpoint.id === selectedApiId()"
+                    (click)="selectApi(endpoint.id)"
+                  >
+                    <span class="method-chip" [attr.data-method]="endpoint.method">
+                      {{ endpoint.method }}
+                    </span>
+                    <span class="item-copy">
+                      <strong>{{ endpoint.path }}</strong>
+                      <small>{{ endpoint.name }}</small>
+                    </span>
+                  </button>
+                </li>
+              }
+            </ul>
+          }
+        </aside>
+
+        <div class="editor-pane">
+          @if (selectedApi(); as api) {
+            <div class="editor-head">
+              <div class="editor-title">
+                <span class="method-chip large" [attr.data-method]="api.method">
+                  {{ api.method }}
+                </span>
+                <div>
+                  <h2>{{ api.name || 'Untitled endpoint' }}</h2>
+                  <p>{{ api.path }}</p>
+                </div>
+              </div>
+              <button type="button" class="danger-btn" (click)="removeApi(api.id)">
+                Delete
+              </button>
+            </div>
+
+            <div class="form-grid three">
+              <label class="field">
+                <span>Method</span>
+                <select [value]="api.method" (change)="setApiField('method', $event)">
+                  @for (method of methods; track method) {
+                    <option [value]="method">{{ method }}</option>
+                  }
+                </select>
+              </label>
+              <label class="field grow">
+                <span>Path</span>
+                <input
+                  type="text"
+                  [value]="api.path"
+                  placeholder="/v1/resources"
+                  (input)="setApiField('path', $event)"
+                />
+              </label>
+              <label class="field">
+                <span>Auth</span>
+                <select [value]="api.auth" (change)="setApiField('auth', $event)">
+                  @for (auth of authOptions; track auth.value) {
+                    <option [value]="auth.value">{{ auth.label }}</option>
+                  }
+                </select>
+              </label>
+            </div>
+
+            <div class="form-grid two">
+              <label class="field">
+                <span>Name</span>
+                <input
+                  type="text"
+                  [value]="api.name"
+                  placeholder="Create booking"
+                  (input)="setApiField('name', $event)"
+                />
+              </label>
+              <label class="field">
+                <span>Mapped service</span>
+                <select [value]="api.serviceId ?? ''" (change)="setApiService($event)">
+                  <option value="">Unassigned</option>
+                  @for (node of store.nodes(); track node.id) {
+                    <option [value]="node.id">{{ node.label }}</option>
+                  }
+                </select>
+              </label>
+            </div>
+
+            <label class="field">
+              <span>Summary</span>
+              <input
+                type="text"
+                [value]="api.summary"
+                placeholder="One line describing what this endpoint does."
+                (input)="setApiField('summary', $event)"
+              />
+            </label>
+
+            <div class="form-grid two tall">
+              <label class="field">
+                <span>Request shape</span>
+                <textarea
+                  rows="5"
+                  spellcheck="false"
+                  [value]="api.request"
+                  placeholder="id: string&#10;limit?: number"
+                  (input)="setApiField('request', $event)"
+                ></textarea>
+              </label>
+              <label class="field">
+                <span>Response shape</span>
+                <textarea
+                  rows="5"
+                  spellcheck="false"
+                  [value]="api.response"
+                  placeholder="id: string&#10;status: active"
+                  (input)="setApiField('response', $event)"
+                ></textarea>
+              </label>
+            </div>
+
+            <label class="field">
+              <span>Errors / status codes</span>
+              <textarea
+                rows="2"
+                spellcheck="false"
+                [value]="api.errors"
+                placeholder="200 OK&#10;404 Not found"
+                (input)="setApiField('errors', $event)"
+              ></textarea>
+            </label>
+          } @else {
+            <div class="empty-state editor-empty">Select an endpoint to edit its contract.</div>
+          }
+        </div>
+      </section>
+    } @else {
+      <section class="tab-body" role="tabpanel" aria-label="Data entities">
+        <aside class="list-pane">
+          <div class="pane-head">
+            <span>{{ store.dataEntityCount() }} entities</span>
+            <button type="button" class="add-btn" (click)="addEntity()">+ Add</button>
+          </div>
+          @if (store.dataEntities().length === 0) {
+            <div class="empty-state">No entities yet. Add one, or load a sample scenario.</div>
+          } @else {
+            <ul class="item-list">
+              @for (entity of store.dataEntities(); track entity.id) {
+                <li>
+                  <button
+                    type="button"
+                    class="item-row"
+                    [class.selected]="entity.id === selectedEntityId()"
+                    (click)="selectEntity(entity.id)"
+                  >
+                    <span class="entity-dot" aria-hidden="true"></span>
+                    <span class="item-copy">
+                      <strong>{{ entity.name }}</strong>
+                      <small>
+                        {{ entity.fields.length }} fields · {{ entity.relations.length }} links
+                      </small>
+                    </span>
+                  </button>
+                </li>
+              }
+            </ul>
+          }
+        </aside>
+
+        <div class="editor-pane">
+          @if (selectedEntity(); as entity) {
+            <div class="editor-head">
+              <div class="editor-title">
+                <span class="entity-dot large" aria-hidden="true"></span>
+                <div>
+                  <h2>{{ entity.name || 'Untitled entity' }}</h2>
+                  <p>
+                    {{ entity.fields.length }} fields · {{ entity.relations.length }} relations
+                  </p>
+                </div>
+              </div>
+              <button type="button" class="danger-btn" (click)="removeEntity(entity.id)">
+                Delete
+              </button>
+            </div>
+
+            <div class="form-grid two">
+              <label class="field">
+                <span>Entity name</span>
+                <input
+                  type="text"
+                  [value]="entity.name"
+                  placeholder="Booking"
+                  (input)="setEntityField('name', $event)"
+                />
+              </label>
+              <label class="field">
+                <span>Description</span>
+                <input
+                  type="text"
+                  [value]="entity.description"
+                  placeholder="What this entity represents."
+                  (input)="setEntityField('description', $event)"
+                />
+              </label>
+            </div>
+
+            <div class="section-head">
+              <span>Fields</span>
+              <button type="button" class="add-btn small" (click)="addField()">+ Field</button>
+            </div>
+
+            <div class="field-table">
+              <div class="field-table-head">
+                <span>Name</span>
+                <span>Type</span>
+                <span>Key</span>
+                <span>Null</span>
+                <span></span>
+              </div>
+              @for (field of entity.fields; track field.id) {
+                <div class="field-row">
+                  <input
+                    type="text"
+                    [value]="field.name"
+                    placeholder="id"
+                    (input)="setFieldProp(field.id, 'name', $event)"
+                  />
+                  <input
+                    type="text"
+                    [value]="field.type"
+                    placeholder="uuid"
+                    (input)="setFieldProp(field.id, 'type', $event)"
+                  />
+                  <label class="check-cell" title="Primary key">
+                    <input
+                      type="checkbox"
+                      [checked]="field.isPrimaryKey"
+                      (change)="setFieldFlag(field.id, 'isPrimaryKey', $event)"
+                    />
+                    <span>PK</span>
+                  </label>
+                  <label class="check-cell" title="Nullable">
+                    <input
+                      type="checkbox"
+                      [checked]="field.isNullable"
+                      (change)="setFieldFlag(field.id, 'isNullable', $event)"
+                    />
+                    <span>Yes</span>
+                  </label>
+                  <button
+                    type="button"
+                    class="icon-btn"
+                    aria-label="Remove field"
+                    (click)="removeField(field.id)"
+                  >
+                    ×
+                  </button>
+                </div>
+              }
+            </div>
+
+            <div class="section-head">
+              <span>Relationships</span>
+              <button
+                type="button"
+                class="add-btn small"
+                [disabled]="store.dataEntityCount() < 2"
+                (click)="addRelation()"
+              >
+                + Relation
+              </button>
+            </div>
+
+            @if (entity.relations.length === 0) {
+              <div class="empty-inline">
+                No relationships yet. Add one to show how this entity connects.
+              </div>
+            } @else {
+              <div class="relation-list">
+                @for (relation of entity.relations; track relation.id) {
+                  <div class="relation-row">
+                    <select
+                      [value]="relation.kind"
+                      aria-label="Relationship type"
+                      (change)="setRelationProp(relation.id, 'kind', $event)"
+                    >
+                      @for (kind of relationKinds; track kind) {
+                        <option [value]="kind">{{ kind }}</option>
+                      }
+                    </select>
+                    <select
+                      [value]="relation.targetEntityId"
+                      aria-label="Target entity"
+                      (change)="setRelationProp(relation.id, 'targetEntityId', $event)"
+                    >
+                      @for (target of store.dataEntities(); track target.id) {
+                        @if (target.id !== entity.id) {
+                          <option [value]="target.id">{{ target.name }}</option>
+                        }
+                      }
+                    </select>
+                    <input
+                      type="text"
+                      [value]="relation.label"
+                      placeholder="Optional label"
+                      (input)="setRelationProp(relation.id, 'label', $event)"
+                    />
+                    <button
+                      type="button"
+                      class="icon-btn"
+                      aria-label="Remove relationship"
+                      (click)="removeRelation(relation.id)"
+                    >
+                      ×
+                    </button>
+                  </div>
+                }
+              </div>
+            }
+          } @else {
+            <div class="empty-state editor-empty">
+              Select an entity to edit its fields and relationships.
+            </div>
+          }
+        </div>
+      </section>
+    }
+  </div>
+</dialog>

@@ -1,0 +1,475 @@
+<aside class="inspector-panel" aria-label="Configuration inspector">
+  @if (store.selectedNode(); as node) {
+    @let metric = store.selectedNodeTelemetry();
+    <div class="inspector-header">
+      <div>
+        <span class="eyebrow">{{ store.getPaletteMeta(node.kind).label }}</span>
+        <h2 class="inspector-title">{{ node.label }}</h2>
+      </div>
+      <button
+        type="button"
+        class="collapse-btn"
+        aria-label="Collapse inspector panel"
+        (click)="store.toggleRightPanel(false)"
+      >
+        »
+      </button>
+    </div>
+
+    @if (metric) {
+      <div
+        class="live-stat-card"
+        [class.overloaded]="metric.status === 'overloaded'"
+        [class.offline]="metric.status === 'offline'"
+      >
+        <div class="stat-row">
+          <span>Load</span>
+          <strong>
+            {{ metric.incomingRps.toLocaleString() }} / {{ metric.maxCapacityRps.toLocaleString() }} rps
+          </strong>
+        </div>
+        <div class="stat-row">
+          <span>Utilization</span>
+          <strong>{{ metric.utilizationPct }}% · {{ metric.estimatedLatencyMs }} ms</strong>
+        </div>
+        @if (metric.readRps !== undefined) {
+          <div class="stat-row">
+            <span>Read / Write</span>
+            <strong>
+              {{ metric.readRps.toLocaleString() }} / {{ (metric.writeRps ?? 0).toLocaleString() }} rps
+            </strong>
+          </div>
+        }
+        @if (metric.droppedRps > 0) {
+          <div class="stat-row danger-row">
+            <span>Dropped</span>
+            <strong>{{ metric.droppedRps.toLocaleString() }} rps</strong>
+          </div>
+        }
+      </div>
+    }
+
+    <form class="inspector-form" (submit)="$event.preventDefault()">
+      <div class="field">
+        <label for="node-label">Name</label>
+        <input
+          id="node-label"
+          name="nodeLabel"
+          type="text"
+          maxlength="48"
+          [value]="node.label"
+          (input)="onLabelChange(node.id, $event)"
+        />
+      </div>
+
+      <div class="field">
+        <span class="field-caption">Cloud Service / Implementation</span>
+        <div class="service-picker" role="group" aria-label="Choose cloud service preset">
+          @for (svc of serviceOptions(); track svc.id) {
+            <button
+              type="button"
+              class="service-option-btn"
+              [class.active]="resolveSelectedServiceId(node.kind, node.serviceId) === svc.id"
+              (click)="store.selectNodeService(node.id, svc.id)"
+            >
+              <span class="svc-badge" [style.background]="svc.badgeColor">
+                <app-service-icon [kind]="node.kind" [serviceId]="svc.id" [size]="13" />
+              </span>
+              <span class="svc-meta">
+                <span class="svc-name">{{ svc.name }}</span>
+                <span class="svc-sub">{{ svc.provider }} · ${{ svc.suggestedCostPerReplica }}/mo</span>
+              </span>
+            </button>
+          }
+        </div>
+      </div>
+
+      <div class="field-row">
+        <div class="field">
+          <label for="node-cap">RPS / Replica</label>
+          <input
+            id="node-cap"
+            name="nodeCapacity"
+            type="number"
+            min="100"
+            max="100000"
+            step="250"
+            [value]="node.capacityPerReplica"
+            (input)="onCapacityChange(node.id, $event)"
+          />
+        </div>
+
+        <div class="field">
+          <label for="node-cost">Cost / Replica ($)</label>
+          <input
+            id="node-cost"
+            name="nodeCost"
+            type="number"
+            min="0"
+            max="50000"
+            step="10"
+            [value]="node.costPerReplica"
+            (input)="onCostChange(node.id, $event)"
+          />
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="node-replicas">Replicas</label>
+        <input
+          id="node-replicas"
+          name="nodeReplicas"
+          type="number"
+          min="1"
+          max="64"
+          [value]="node.replicas"
+          (input)="onReplicasChange(node.id, $event)"
+        />
+      </div>
+
+      <div class="field">
+        <label for="node-role">Strategy</label>
+        <select
+          id="node-role"
+          name="nodeRole"
+          [value]="node.role"
+          (change)="onRoleChange(node.id, $event)"
+        >
+          @for (option of roleOptions(); track option) {
+            <option [value]="option">{{ option }}</option>
+          }
+        </select>
+      </div>
+
+      @let flow = store.resolveNodeFlow(node);
+      <div class="flow-section">
+        <div class="section-head">
+          <span>Traffic Flow</span>
+          <span class="flow-hint">Up to {{ maxAmplification }}% amplification</span>
+        </div>
+
+        <div class="field-row">
+          @if (supportsFlowField(node.kind, 'forwardPercent')) {
+            <div class="field">
+              <label for="node-forward">Forward %</label>
+              <input
+                id="node-forward"
+                name="forwardPercent"
+                type="number"
+                min="0"
+                [max]="maxAmplification"
+                [value]="flow.forwardPercent"
+                (input)="onFlowChange(node.id, 'forwardPercent', $event)"
+              />
+            </div>
+          }
+
+          @if (supportsFlowField(node.kind, 'successPercent')) {
+            <div class="field">
+              <label for="node-pass">Pass / Success %</label>
+              <input
+                id="node-pass"
+                name="successPercent"
+                type="number"
+                min="0"
+                max="100"
+                [value]="flow.successPercent"
+                (input)="onFlowChange(node.id, 'successPercent', $event)"
+              />
+            </div>
+          }
+        </div>
+
+        @if (
+          supportsFlowField(node.kind, 'asyncPercent') ||
+          supportsFlowField(node.kind, 'storagePercent')
+        ) {
+          <div class="field-row">
+            @if (supportsFlowField(node.kind, 'asyncPercent')) {
+              <div class="field">
+                <label for="node-async">Async Fan-out %</label>
+                <input
+                  id="node-async"
+                  name="asyncPercent"
+                  type="number"
+                  min="0"
+                  [max]="maxAmplification"
+                  [value]="flow.asyncPercent"
+                  (input)="onFlowChange(node.id, 'asyncPercent', $event)"
+                />
+              </div>
+            }
+
+            @if (supportsFlowField(node.kind, 'storagePercent')) {
+              <div class="field">
+                <label for="node-storage">Storage Share %</label>
+                <input
+                  id="node-storage"
+                  name="storagePercent"
+                  type="number"
+                  min="0"
+                  [max]="maxAmplification"
+                  [value]="flow.storagePercent"
+                  (input)="onFlowChange(node.id, 'storagePercent', $event)"
+                />
+              </div>
+            }
+          </div>
+        }
+
+        @if (
+          supportsFlowField(node.kind, 'readPercent') ||
+          supportsFlowField(node.kind, 'consumePercent')
+        ) {
+          <div class="field-row">
+            @if (supportsFlowField(node.kind, 'readPercent')) {
+              <div class="field">
+                <label for="node-reads">Read %</label>
+                <input
+                  id="node-reads"
+                  name="readPercent"
+                  type="number"
+                  min="0"
+                  max="100"
+                  [value]="flow.readPercent"
+                  (input)="onFlowChange(node.id, 'readPercent', $event)"
+                />
+              </div>
+            }
+
+            @if (supportsFlowField(node.kind, 'consumePercent')) {
+              <div class="field">
+                <label for="node-consume">Consumer Drain %</label>
+                <input
+                  id="node-consume"
+                  name="consumePercent"
+                  type="number"
+                  min="0"
+                  max="100"
+                  [value]="flow.consumePercent"
+                  (input)="onFlowChange(node.id, 'consumePercent', $event)"
+                />
+              </div>
+            }
+          </div>
+        }
+
+        <p class="flow-help">
+          Forward %, Async %, and Storage % support &gt;100% fan-out (e.g. 200% = 2×,
+          2000% = 20×). Pass % drives “If pass / If fail” branches.
+        </p>
+      </div>
+
+      @if (node.kind === 'redis' || node.kind === 'cdn') {
+        <div class="field-row">
+          <div class="field">
+            <label for="redis-hit">Cache Hit %</label>
+            <input
+              id="redis-hit"
+              name="cacheHitRatio"
+              type="number"
+              min="0"
+              max="99"
+              [value]="node.cacheHitRatio"
+              (input)="onCacheHitChange(node.id, $event)"
+            />
+          </div>
+
+          <div class="field">
+            <label for="redis-ttl">TTL (s)</label>
+            <input
+              id="redis-ttl"
+              name="ttlSeconds"
+              type="number"
+              min="1"
+              max="86400"
+              [value]="node.ttlSeconds"
+              (input)="onTtlChange(node.id, $event)"
+            />
+          </div>
+        </div>
+      }
+
+      <div class="field">
+        <label for="node-notes">Notes</label>
+        <textarea
+          id="node-notes"
+          name="nodeNotes"
+          rows="3"
+          [value]="node.notes"
+          (input)="onNotesChange(node.id, $event)"
+        ></textarea>
+      </div>
+    </form>
+
+    <div class="inspector-actions">
+      <button
+        type="button"
+        class="pill-action"
+        [class.btn-warning]="!node.isFailed"
+        [class.btn-recover]="node.isFailed"
+        (click)="store.toggleNodeFailure(node.id)"
+      >
+        {{ node.isFailed ? 'Restore Node' : 'Simulate Failure' }}
+      </button>
+      <button
+        type="button"
+        class="pill-action btn-danger"
+        (click)="store.removeNode(node.id)"
+      >
+        Delete Node
+      </button>
+    </div>
+  } @else if (store.selectedEdge(); as edge) {
+    @let edgeMetric = store.selectedEdgeTelemetry();
+    <div class="inspector-header">
+      <div>
+        <span class="eyebrow">Connection</span>
+        <h2 class="inspector-title">Edge</h2>
+      </div>
+      <button
+        type="button"
+        class="collapse-btn"
+        aria-label="Collapse inspector panel"
+        (click)="store.toggleRightPanel(false)"
+      >
+        »
+      </button>
+    </div>
+
+    <div class="edge-route-card">
+      <span class="route-node">{{ getNodeLabel(edge.sourceId) }}</span>
+      <span class="route-arrow" aria-hidden="true">→</span>
+      <span class="route-node">{{ getNodeLabel(edge.targetId) }}</span>
+    </div>
+
+    @if (edgeMetric) {
+      <div class="live-stat-card">
+        <div class="stat-row">
+          <span>Traffic</span>
+          <strong>{{ edgeMetric.rps.toLocaleString() }} req/s</strong>
+        </div>
+      </div>
+    }
+
+    <form class="inspector-form" (submit)="$event.preventDefault()">
+      <div class="field">
+        <label for="edge-protocol">Protocol</label>
+        <select
+          id="edge-protocol"
+          name="edgeProtocol"
+          [value]="edge.protocol"
+          (change)="onProtocolChange(edge.id, $event)"
+        >
+          @for (opt of protocolOptions; track opt.id) {
+            <option [value]="opt.id">{{ opt.label }}</option>
+          }
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="edge-condition">Branch Condition</label>
+        <select
+          id="edge-condition"
+          name="edgeCondition"
+          [value]="edge.condition ?? 'always'"
+          (change)="onConditionChange(edge.id, $event)"
+        >
+          @for (opt of conditionOptions; track opt.id) {
+            <option [value]="opt.id">{{ opt.label }}</option>
+          }
+        </select>
+        <span class="field-hint">{{ conditionHint(edge.condition) }}</span>
+      </div>
+
+      <div class="field">
+        <label for="edge-multiplier">Request Multiplier (×)</label>
+        <input
+          id="edge-multiplier"
+          name="edgeMultiplier"
+          type="number"
+          min="0"
+          [max]="maxEdgeMultiplier"
+          step="0.25"
+          [value]="edge.multiplier ?? 1"
+          (input)="onEdgeMultiplierChange(edge.id, $event)"
+        />
+        <div class="mult-chips" role="group" aria-label="Multiplier presets">
+          @for (preset of multiplierPresets; track preset) {
+            <button
+              type="button"
+              class="mult-chip"
+              [class.active]="(edge.multiplier ?? 1) === preset"
+              (click)="store.setEdgeMultiplier(edge.id, preset)"
+            >
+              {{ preset }}×
+            </button>
+          }
+        </div>
+        <span class="field-hint">
+          Calls made per request (e.g. 2× calls the DB or Queue twice per request).
+        </span>
+      </div>
+
+      <div class="field">
+        <label for="edge-label">Label</label>
+        <input
+          id="edge-label"
+          name="edgeLabel"
+          type="text"
+          maxlength="40"
+          [value]="edge.label"
+          (input)="onEdgeLabelChange(edge.id, $event)"
+        />
+      </div>
+    </form>
+
+    <div class="inspector-actions">
+      <button
+        type="button"
+        class="pill-action btn-danger"
+        (click)="store.removeEdge(edge.id)"
+      >
+        Delete Edge
+      </button>
+    </div>
+  } @else {
+    <div class="inspector-header">
+      <div>
+        <span class="eyebrow">Overview</span>
+        <h2 class="inspector-title">Summary</h2>
+      </div>
+      <button
+        type="button"
+        class="collapse-btn"
+        aria-label="Collapse inspector panel"
+        (click)="store.toggleRightPanel(false)"
+      >
+        »
+      </button>
+    </div>
+
+    <dl class="summary-grid">
+      <div class="summary-stat">
+        <dt>Nodes</dt>
+        <dd>{{ store.nodes().length }}</dd>
+      </div>
+      <div class="summary-stat">
+        <dt>Edges</dt>
+        <dd>{{ store.edges().length }}</dd>
+      </div>
+      <div class="summary-stat">
+        <dt>Replicas</dt>
+        <dd>{{ store.totalReplicas() }}</dd>
+      </div>
+      <div class="summary-stat">
+        <dt>Est. Infra</dt>
+        <dd>${{ store.costBreakdown().totalMonthlyUsd.toLocaleString() }}/mo</dd>
+      </div>
+    </dl>
+
+    <p class="empty-tip">
+      Select any node or edge to adjust capacity, strategy, and notes, or drag between node dots to wire connections.
+    </p>
+  }
+</aside>

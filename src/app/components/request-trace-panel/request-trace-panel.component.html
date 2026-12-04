@@ -1,0 +1,120 @@
+@if (store.requestTraceOpen()) {
+  @if (store.requestTrace(); as trace) {
+    @let step = store.requestTraceStep();
+    <aside class="trace-panel" aria-label="Single request simulation trace">
+      <header class="trace-header">
+        <div>
+          <span class="eyebrow">Single Request Simulation</span>
+          <h3>Request Journey</h3>
+        </div>
+        <button
+          type="button"
+          class="close-btn"
+          aria-label="Close request trace"
+          (click)="store.stopRequestTrace()"
+        >
+          ×
+        </button>
+      </header>
+
+      <div class="trace-summary">
+        <span class="outcome" [class]="'outcome outcome-' + trace.outcome">
+          {{ outcomeLabel(trace.outcome) }}
+        </span>
+        <span>{{ trace.hops.length }} hops</span>
+        <span>{{ trace.totalLatencyMs }} ms total</span>
+      </div>
+
+      <ol class="trace-steps">
+        @for (hop of trace.hops; track $index; let i = $index) {
+          <li>
+            <button
+              type="button"
+              class="trace-step"
+              [class.active]="step === i"
+              [class.warn]="hop.status === 'elevated' || hop.status === 'overloaded'"
+              [class.error]="hop.status === 'offline'"
+              (click)="store.setRequestTraceStep(i)"
+            >
+              <span class="step-index">{{ i + 1 }}</span>
+              <span class="step-main">
+                <strong>{{ hop.label }}</strong>
+                <span
+                  >{{ hop.branch }} · {{ hop.kind }} ·
+                  {{ hop.incomingRps.toLocaleString() }} rps</span
+                >
+              </span>
+              <span class="step-meta">
+                <span>{{ hop.utilizationPct }}%</span>
+                <strong>{{ hop.latencyMs }} ms</strong>
+              </span>
+            </button>
+          </li>
+        }
+      </ol>
+
+      @if (store.requestTraceCurrentHop(); as current) {
+        <p class="trace-detail">{{ current.detail }}</p>
+      }
+
+      @if (store.requestTraceBranchOptions().length > 1) {
+        <div class="trace-branches">
+          <div class="branch-heading">
+            <span>Choose next hop</span>
+            @if (store.requestTraceHasOverrides()) {
+              <button
+                type="button"
+                class="branch-auto-btn"
+                (click)="store.clearRequestTraceBranchOverrides()"
+              >
+                Auto path
+              </button>
+            }
+          </div>
+          <div class="branch-options">
+            @for (option of store.requestTraceBranchOptions(); track option.edgeId) {
+              <button
+                type="button"
+                class="branch-option"
+                [class.forced]="option.forced"
+                (click)="store.setRequestTraceBranch(option.edgeId)"
+              >
+                <span>{{ option.label }}</span>
+                <small>→ {{ option.targetLabel }}</small>
+              </button>
+            }
+          </div>
+        </div>
+      }
+
+      <div class="trace-controls">
+        <button
+          type="button"
+          class="trace-control"
+          [disabled]="step <= 0"
+          (click)="store.setRequestTraceStep(step - 1)"
+        >
+          ‹ Prev
+        </button>
+        <button
+          type="button"
+          class="trace-control primary"
+          (click)="store.toggleRequestTracePlayback()"
+        >
+          {{ store.requestTracePlaying() ? 'Pause' : 'Play' }}
+        </button>
+        <button
+          type="button"
+          class="trace-control"
+          [disabled]="step >= trace.hops.length - 1"
+          (click)="store.setRequestTraceStep(step + 1)"
+        >
+          Next ›
+        </button>
+        <button type="button" class="trace-control" (click)="store.startRequestTrace()">
+          Restart
+        </button>
+      </div>
+    </aside>
+  }
+}

@@ -702,4 +702,73 @@ describe('StudioStore', () => {
     expect(html).toContain('Data Entities (4)');
     expect(html).toContain('<strong>Booking</strong>');
   });
+
+  it('amplifies traffic with >100% node flow percentages up to 2000% and per-edge multipliers', () => {
+    store.clearCanvas();
+    const client = store.addNode('client', 40, 100);
+    const app = store.addNode('app-server', 340, 100);
+    const db = store.addNode('sql-db', 640, 60);
+    const queue = store.addNode('message-queue', 640, 200);
+
+    store.connectNodes(client.id, app.id, 'right', 'left');
+    const dbEdge = store.connectNodes(app.id, db.id, 'right', 'left')!;
+    const queueEdge = store.connectNodes(app.id, queue.id, 'right', 'left')!;
+
+    store.setCustomRps(100);
+    store.updateNode(app.id, { asyncPercent: 100, storagePercent: 100 });
+    store.setEdgeMultiplier(dbEdge.id, 2);
+
+    let telem = store.telemetry();
+    expect(telem.nodeMetrics[db.id].incomingRps).toBe(200);
+    expect(telem.nodeMetrics[queue.id].incomingRps).toBe(100);
+
+    // 2000% forwarded from node (20x) + 2x on DB edge = 4000 req/s to DB, 2000 to Queue
+    store.updateNodeFlowField(app.id, 'forwardPercent', 2000);
+    telem = store.telemetry();
+    expect(telem.nodeMetrics[db.id].incomingRps).toBe(4000);
+    expect(telem.nodeMetrics[queue.id].incomingRps).toBe(2000);
+
+    store.setEdgeMultiplier(queueEdge.id, 3);
+    telem = store.telemetry();
+    expect(telem.nodeMetrics[queue.id].incomingRps).toBe(6000);
+
+    store.startRequestTrace();
+    const asyncTrace = store.requestTrace()!;
+    expect(asyncTrace.hops.some((hop) => hop.branch.includes('3× calls'))).toBe(true);
+
+    store.setRequestTraceStep(1);
+    store.setRequestTraceBranch(dbEdge.id);
+    const dbTrace = store.requestTrace()!;
+    expect(dbTrace.hops.some((hop) => hop.branch.includes('2× calls'))).toBe(true);
+  });
+
+  it('imports BOM-prefixed JSON, share links, and multi-session exports reliably', () => {
+    const exportedJson = store.exportProjectJson();
+    const shareUrl = store.buildShareUrl();
+
+    store.clearCanvas();
+    expect(store.nodes().length).toBe(0);
+
+    // UTF-8 BOM-prefixed JSON without optional fields
+    expect(store.importProjectJson(`\uFEFF${exportedJson}`)).toBe(true);
+    expect(store.nodes().length).toBeGreaterThan(0);
+
+    // Full share URL string import
+    store.clearCanvas();
+    expect(store.importProjectJson(shareUrl)).toBe(true);
+    expect(store.nodes().length).toBeGreaterThan(0);
+
+    // Multi-session v2 bundle import
+    const bundle = JSON.stringify({
+      version: 2,
+      activeSessionId: store.activeSessionId(),
+      sessions: store.sessions(),
+    });
+    store.clearCanvas();
+    expect(store.importProjectJson(bundle)).toBe(true);
+    expect(store.nodes().length).toBeGreaterThan(0);
+
+    // Invalid payload fails cleanly
+    expect(store.importProjectJson('not valid json')).toBe(false);
+  });
 });

@@ -1,0 +1,648 @@
+<section
+  class="canvas-shell"
+  [class.dark-canvas]="store.theme() === 'dark'"
+  aria-label="Architecture design and load testing canvas"
+>
+  <!-- Floating Single-Row Telemetry & Load Pill -->
+  @if (store.telemetryBarOpen()) {
+    <div class="telemetry-bar">
+      <div class="sim-controls">
+        <button
+          type="button"
+          class="flow-toggle-btn"
+          [class.running]="store.isSimulationRunning()"
+          (click)="store.toggleSimulation()"
+        >
+          @if (store.isSimulationRunning()) {
+            <span class="pulse-dot" aria-hidden="true"></span>
+            <span>Pause</span>
+          } @else {
+            <span>Play</span>
+          }
+        </button>
+
+        <button
+          type="button"
+          class="trace-request-btn"
+          [class.active]="store.requestTraceOpen()"
+          (click)="store.startRequestTrace()"
+        >
+          Trace Request
+        </button>
+
+        <div class="load-profiles" role="group" aria-label="Traffic load profiles">
+          @for (p of loadProfiles; track p.id) {
+            <button
+              type="button"
+              class="profile-chip"
+              [class.active]="store.loadProfile() === p.id"
+              (click)="store.setLoadProfile(p.id)"
+            >
+              {{ p.label }}
+            </button>
+          }
+        </div>
+
+        <div class="rps-slider-wrap">
+          <label for="rps-slider" class="slider-label">
+            <strong>{{ store.targetRps().toLocaleString() }}</strong> req/s
+          </label>
+          <input
+            id="rps-slider"
+            type="range"
+            min="500"
+            max="35000"
+            step="500"
+            [value]="store.targetRps()"
+            (input)="onRpsSliderInput($event)"
+          />
+        </div>
+      </div>
+
+      <div class="metrics-strip" aria-label="Simulated system metrics">
+        <div class="metric-pill">
+          <span class="m-label">Served</span>
+          <span class="m-val">{{ formatCompactRps(store.telemetry().deliveredRps) }}</span>
+        </div>
+        <div class="metric-pill">
+          <span class="m-label">P95</span>
+          <span class="m-val">{{ store.telemetry().p95LatencyMs }}ms</span>
+        </div>
+        <div
+          class="metric-pill"
+          [class.warn]="
+            store.telemetry().errorRatePct > 0 && store.telemetry().errorRatePct <= 5
+          "
+          [class.danger]="store.telemetry().errorRatePct > 5"
+        >
+          <span class="m-label">Err</span>
+          <span class="m-val">{{ store.telemetry().errorRatePct }}%</span>
+        </div>
+        <button
+          type="button"
+          class="bar-collapse-btn"
+          aria-label="Collapse telemetry bar"
+          (click)="store.toggleTelemetryBar(false)"
+        >
+          ▴
+        </button>
+      </div>
+    </div>
+  }
+
+  <!-- Floating Restore Pills when Sidebars or Bars are Collapsed -->
+  @if (!store.leftPanelOpen()) {
+    <div class="dock-overlay dock-top-left" [class.below-bar]="store.telemetryBarOpen()">
+      <button
+        type="button"
+        class="dock-pill"
+        aria-label="Expand components panel"
+        (click)="store.toggleLeftPanel(true)"
+      >
+        Components ›
+      </button>
+    </div>
+  }
+
+  @if (!store.topBarOpen() || !store.telemetryBarOpen() || !store.rightPanelOpen()) {
+    <div class="dock-overlay dock-top-right" [class.below-bar]="store.telemetryBarOpen()">
+      @if (!store.topBarOpen()) {
+        <button
+          type="button"
+          class="dock-pill"
+          aria-label="Expand top header bar"
+          (click)="store.toggleTopBar(true)"
+        >
+          Header ▾
+        </button>
+      }
+      @if (!store.telemetryBarOpen()) {
+        <button
+          type="button"
+          class="dock-pill"
+          aria-label="Expand telemetry bar"
+          (click)="store.toggleTelemetryBar(true)"
+        >
+          Telemetry ▾
+        </button>
+      }
+      @if (!store.rightPanelOpen()) {
+        <button
+          type="button"
+          class="dock-pill"
+          aria-label="Expand inspector panel"
+          (click)="store.toggleRightPanel(true)"
+        >
+          ‹ Inspector
+          @if (store.selectedNode(); as sel) {
+            <span class="dock-subtag">{{ sel.label }}</span>
+          }
+        </button>
+      }
+    </div>
+  }
+
+  <!-- Interactive Canvas Surface -->
+  <div
+    #canvasSurface
+    class="canvas-surface"
+    [class.wiring-active]="!!wireDraft()"
+    [class.pan-ready]="isSpaceHeld()"
+    [class.panning]="isPanning()"
+    (click)="onCanvasClick($event)"
+    (scroll)="onSurfaceScroll()"
+    (wheel)="onCanvasWheel($event)"
+    (pointerdown)="onSurfacePointerDown($event)"
+    (pointermove)="onSurfacePointerMove($event)"
+    (pointerup)="onSurfacePointerUp($event)"
+    (dragover)="onCanvasDragOver($event)"
+    (drop)="onCanvasDrop($event)"
+  >
+    <div
+      class="canvas-zoom-bounds"
+      [style.inline-size.px]="stageWidth() * zoom()"
+      [style.block-size.px]="stageHeight() * zoom()"
+    >
+      <div
+        class="canvas-stage"
+        [style.inline-size.px]="stageWidth()"
+        [style.block-size.px]="stageHeight()"
+        [style.transform]="'scale(' + zoom() + ')'"
+        [style]="stageGridStyle()"
+      >
+        <svg class="edges-layer" aria-hidden="true">
+          <defs>
+            <marker
+              id="arrow-flowing"
+              viewBox="0 0 10 10"
+              refX="8.5"
+              refY="5"
+              markerWidth="5.5"
+              markerHeight="5.5"
+              orient="auto-start-reverse"
+            >
+              <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--edge-flowing)" />
+            </marker>
+            <marker
+              id="arrow-heavy"
+              viewBox="0 0 10 10"
+              refX="8.5"
+              refY="5"
+              markerWidth="5.5"
+              markerHeight="5.5"
+              orient="auto-start-reverse"
+            >
+              <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--edge-heavy)" />
+            </marker>
+            <marker
+              id="arrow-congested"
+              viewBox="0 0 10 10"
+              refX="8.5"
+              refY="5"
+              markerWidth="5.5"
+              markerHeight="5.5"
+              orient="auto-start-reverse"
+            >
+              <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--edge-congested)" />
+            </marker>
+            <marker
+              id="arrow-idle"
+              viewBox="0 0 10 10"
+              refX="8.5"
+              refY="5"
+              markerWidth="5.5"
+              markerHeight="5.5"
+              orient="auto-start-reverse"
+            >
+              <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--edge-idle)" />
+            </marker>
+          </defs>
+
+          @for (item of renderedEdges(); track item.edge.id) {
+            <g class="edge-group">
+              <path
+                [attr.d]="item.path"
+                class="edge-hit"
+                (click)="onEdgeClick($event, item.edge.id)"
+              />
+              <path
+                [attr.d]="item.path"
+                class="edge-base"
+                [class.selected]="store.selectedEdgeId() === item.edge.id"
+                [class.trace-path]="store.isEdgeInRequestTrace(item.edge.id)"
+                [class.trace-current]="store.isCurrentTraceEdge(item.edge.id)"
+                [class.status-flowing]="item.telemetry.status === 'flowing'"
+                [class.status-heavy]="item.telemetry.status === 'heavy'"
+                [class.status-congested]="
+                  item.telemetry.status === 'congested' || item.telemetry.status === 'broken'
+                "
+                [class.protocol-async]="
+                  item.edge.protocol === 'async-queue' || item.edge.protocol === 'replication'
+                "
+                [attr.marker-end]="getMarkerUrl(item.telemetry.status)"
+              />
+
+              @if (
+                store.isSimulationRunning() &&
+                item.telemetry.rps > 0 &&
+                item.telemetry.status !== 'broken'
+              ) {
+                <path
+                  [attr.d]="item.path"
+                  class="edge-flow-overlay"
+                  [class.status-heavy]="item.telemetry.status === 'heavy'"
+                  [class.status-congested]="item.telemetry.status === 'congested'"
+                  [style.animation-duration.s]="item.packetDurationSec"
+                />
+                <circle
+                  r="3.25"
+                  class="traffic-packet"
+                  [class.heavy]="item.telemetry.status === 'heavy'"
+                  [class.congested]="item.telemetry.status === 'congested'"
+                  [style.offset-path]="item.offsetPath"
+                  [style.animation-duration.s]="item.packetDurationSec"
+                />
+              }
+            </g>
+          }
+
+          @if (previewWirePath(); as previewPath) {
+            <path [attr.d]="previewPath" class="edge-preview" />
+          }
+        </svg>
+
+        <!-- Edge Pills + Hover Splice Control -->
+        @for (item of renderedEdges(); track item.edge.id) {
+          <div
+            class="edge-pill-group"
+            [class.selected]="
+              store.selectedEdgeId() === item.edge.id || spliceEdgeId() === item.edge.id
+            "
+            [style.left.px]="item.labelX"
+            [style.top.px]="item.labelY"
+          >
+            <button
+              type="button"
+              class="edge-label-pill"
+              [class.selected]="store.selectedEdgeId() === item.edge.id"
+              [class.congested]="
+                item.telemetry.status === 'congested' || item.telemetry.status === 'broken'
+              "
+              (click)="onEdgeClick($event, item.edge.id)"
+            >
+              <span>{{ item.edge.label || 'Edge' }}</span>
+              @if ((item.edge.multiplier ?? 1) !== 1) {
+                <span class="edge-mult">{{ item.edge.multiplier }}×</span>
+              }
+              @if (item.telemetry.status === 'broken') {
+                <span class="edge-rps broken">DOWN</span>
+              } @else if (item.telemetry.rps > 0) {
+                <span class="edge-rps">{{ formatCompactRps(item.telemetry.rps) }}</span>
+              }
+              @if (item.edge.condition && item.edge.condition !== 'always') {
+                <span class="edge-condition">{{ conditionLabel(item.edge.condition) }}</span>
+              }
+            </button>
+            <button
+              type="button"
+              class="edge-splice-btn"
+              aria-label="Insert node on connection"
+              title="Insert component mid-wire"
+              (click)="onOpenSpliceMenu($event, item.edge.id)"
+            >
+              +
+            </button>
+
+            @if (spliceEdgeId() === item.edge.id) {
+              <div class="splice-menu" role="menu" (click)="$event.stopPropagation()">
+                @for (opt of spliceOptions; track opt.kind) {
+                  <button
+                    type="button"
+                    role="menuitem"
+                    class="splice-opt-btn"
+                    (click)="onSpliceChoice(item.edge.id, opt.kind)"
+                  >
+                    + {{ opt.label }}
+                  </button>
+                }
+              </div>
+            }
+          </div>
+        }
+
+        <!-- Minimal Rounded Nodes -->
+        @for (node of store.nodes(); track node.id) {
+          @let metric = getNodeMetric(node.id);
+          @let svc = store.resolveNodeService(node);
+          <article
+            class="arch-node"
+            [class.selected]="store.selectedNodeId() === node.id"
+            [class.dragging]="draggingNodeId() === node.id"
+            [class.status-elevated]="metric.status === 'elevated'"
+            [class.status-overloaded]="metric.status === 'overloaded'"
+            [class.status-offline]="metric.status === 'offline'"
+            [class.trace-visited]="store.isNodeInRequestTrace(node.id)"
+            [class.trace-current]="store.isCurrentTraceNode(node.id)"
+            [class.snap-target]="wireDraft()?.snappedTargetId === node.id"
+            [style.left.px]="node.x"
+            [style.top.px]="node.y"
+            (click)="onNodeClick($event, node)"
+          >
+            @for (port of portSides; track port) {
+              <button
+                type="button"
+                class="port-dot"
+                [class]="'port-dot port-' + port"
+                [class.active-source]="
+                  wireDraft()?.sourceId === node.id && wireDraft()?.sourcePort === port
+                "
+                [class.snap-port]="
+                  wireDraft()?.snappedTargetId === node.id &&
+                  wireDraft()?.snappedTargetPort === port
+                "
+                [attr.aria-label]="'Connect from ' + node.label + ' ' + port + ' port dot'"
+                (pointerdown)="onPortPointerDown($event, node, port)"
+                (click)="onPortClick($event, node, port)"
+              ></button>
+            }
+
+            <div class="node-top">
+              <button
+                type="button"
+                class="node-drag-handle"
+                [attr.aria-label]="node.label + ' drag handle. Drag to move or use arrow keys.'"
+                (pointerdown)="onNodePointerDown($event, node)"
+                (pointermove)="onNodePointerMove($event)"
+                (lostpointercapture)="onNodeLostCapture()"
+                (keydown)="onHandleKeyDown($event, node)"
+              >
+                <span
+                  class="kind-badge"
+                  [style.--node-accent]="svc.badgeColor"
+                  aria-hidden="true"
+                >
+                  <app-service-icon [kind]="node.kind" [serviceId]="svc.id" [size]="12" />
+                  <span>{{ svc.shortCode }}</span>
+                </span>
+                <span class="node-title">{{ node.label }}</span>
+              </button>
+
+              <span class="replica-pill">{{ node.replicas }}x</span>
+              <button
+                type="button"
+                class="dup-dot-btn"
+                title="Duplicate node (Cmd/Ctrl+D)"
+                [attr.aria-label]="'Duplicate ' + node.label"
+                (click)="onDuplicateNode($event, node.id)"
+              >
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <rect
+                    x="8"
+                    y="8"
+                    width="11"
+                    height="11"
+                    rx="2.5"
+                    stroke="currentColor"
+                    stroke-width="1.9"
+                  />
+                  <path
+                    d="M16 8V6.5A2.5 2.5 0 0 0 13.5 4H6.5A2.5 2.5 0 0 0 4 6.5v7A2.5 2.5 0 0 0 6.5 16H8"
+                    stroke="currentColor"
+                    stroke-width="1.9"
+                    stroke-linecap="round"
+                  />
+                </svg>
+              </button>
+              <button
+                type="button"
+                class="chaos-dot-btn"
+                [class.failed]="node.isFailed"
+                [attr.aria-label]="
+                  node.isFailed ? 'Restore ' + node.label : 'Simulate failure on ' + node.label
+                "
+                (click)="onToggleFailure($event, node.id)"
+              >
+                @if (node.isFailed) {
+                  <svg
+                    width="12"
+                    height="12"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M4 12a8 8 0 1 0 2.4-5.7L4 8.5M4 4v4.5h4.5"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    />
+                  </svg>
+                } @else {
+                  <svg
+                    width="12"
+                    height="12"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M13.5 2.5 6 13h6l-1.5 8.5L18 11h-6l1.5-8.5Z"
+                      stroke="currentColor"
+                      stroke-width="1.9"
+                      stroke-linejoin="round"
+                    />
+                  </svg>
+                }
+              </button>
+            </div>
+
+            <div class="service-chip-row">
+              <span class="provider-pill">{{ svc.provider }}</span>
+              <span class="service-chip-name">{{ node.serviceName || svc.name }}</span>
+            </div>
+
+            @if (node.isFailed) {
+              <div class="offline-pill">OFFLINE</div>
+            } @else {
+              <div class="node-metrics">
+                <div class="telemetry-row">
+                  <span class="rps-text">
+                    {{ formatCompactRps(metric.incomingRps) }} /
+                    {{ formatCompactRps(metric.maxCapacityRps) }}
+                  </span>
+                  <span class="util-text" [class]="'util-' + metric.status">
+                    {{ metric.utilizationPct }}%
+                  </span>
+                </div>
+                <div class="load-bar-track" aria-hidden="true">
+                  <div
+                    class="load-bar-fill"
+                    [class]="'fill-' + metric.status"
+                    [style.width.%]="Math.min(100, metric.utilizationPct)"
+                  ></div>
+                </div>
+              </div>
+            }
+          </article>
+        }
+
+        @if (store.nodes().length === 0) {
+          <div class="empty-canvas-state">
+            <h2>Canvas Ready</h2>
+            <p>Add components from the left panel and drag between port dots to connect.</p>
+          </div>
+        }
+      </div>
+    </div>
+  </div>
+
+  <!-- Bottom-Left Compact Live Minimap -->
+  @if (store.nodes().length > 0) {
+    <div
+      class="canvas-minimap"
+      aria-label="Canvas overview minimap"
+      (click)="onMinimapClick($event)"
+    >
+      <svg
+        [attr.viewBox]="'0 0 ' + stageWidth() + ' ' + stageHeight()"
+        width="148"
+        height="76"
+        class="minimap-svg"
+      >
+        @for (item of renderedEdges(); track item.edge.id) {
+          <path
+            [attr.d]="item.path"
+            fill="none"
+            stroke="var(--border-strong)"
+            stroke-width="10"
+          />
+        }
+        @for (node of store.nodes(); track node.id) {
+          @let mm = getNodeMetric(node.id);
+          <rect
+            [attr.x]="node.x"
+            [attr.y]="node.y"
+            [attr.width]="NODE_WIDTH"
+            [attr.height]="NODE_HEIGHT"
+            rx="32"
+            [attr.fill]="
+              mm.status === 'overloaded' || mm.status === 'offline'
+                ? 'var(--status-err)'
+                : store.selectedNodeId() === node.id
+                  ? 'var(--accent)'
+                  : 'var(--text-muted)'
+            "
+            [attr.opacity]="store.selectedNodeId() === node.id ? '0.95' : '0.45'"
+          />
+        }
+        <rect
+          [attr.x]="viewportBox().x"
+          [attr.y]="viewportBox().y"
+          [attr.width]="viewportBox().w"
+          [attr.height]="viewportBox().h"
+          rx="18"
+          fill="none"
+          stroke="var(--text-primary)"
+          stroke-width="14"
+          opacity="0.8"
+        />
+      </svg>
+    </div>
+  }
+
+  <!-- Bottom-Right Floating Zoom & Full Canvas Pill -->
+  <div class="zoom-controls" role="group" aria-label="Canvas zoom controls">
+    <button
+      type="button"
+      class="zoom-btn"
+      aria-label="Undo (Cmd/Ctrl+Z)"
+      title="Undo (Cmd/Ctrl+Z)"
+      [disabled]="!store.canUndo()"
+      (click)="store.undo()"
+    >
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path
+          d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </svg>
+    </button>
+    <button
+      type="button"
+      class="zoom-btn"
+      aria-label="Redo (Cmd/Ctrl+Shift+Z)"
+      title="Redo (Cmd/Ctrl+Shift+Z)"
+      [disabled]="!store.canRedo()"
+      (click)="store.redo()"
+    >
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path
+          d="m15 14 5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </svg>
+    </button>
+    <span class="zoom-divider" aria-hidden="true"></span>
+    <button
+      type="button"
+      class="zoom-btn"
+      aria-label="Zoom out"
+      [disabled]="zoom() <= MIN_ZOOM"
+      (click)="adjustZoom(-0.15)"
+    >
+      −
+    </button>
+    <button
+      type="button"
+      class="zoom-readout"
+      aria-label="Reset zoom to 100%"
+      (click)="resetZoom()"
+    >
+      {{ Math.round(zoom() * 100) }}%
+    </button>
+    <button
+      type="button"
+      class="zoom-btn"
+      aria-label="Zoom in"
+      [disabled]="zoom() >= MAX_ZOOM"
+      (click)="adjustZoom(0.15)"
+    >
+      +
+    </button>
+    <span class="zoom-divider" aria-hidden="true"></span>
+    <button
+      type="button"
+      class="zoom-fit-btn format-btn"
+      aria-label="Auto-format messy canvas nodes"
+      (click)="formatAndFit()"
+    >
+      Auto Layout
+    </button>
+    <span class="zoom-divider" aria-hidden="true"></span>
+    <button
+      type="button"
+      class="zoom-fit-btn"
+      aria-label="Fit architecture to view"
+      (click)="fitToView()"
+    >
+      Fit
+    </button>
+    <span class="zoom-divider" aria-hidden="true"></span>
+    <button
+      type="button"
+      class="zoom-fit-btn maximize-btn"
+      [class.active]="store.isCanvasMaximized()"
+      [attr.aria-label]="store.isCanvasMaximized() ? 'Restore all panels' : 'Maximize canvas'"
+      (click)="store.toggleMaximizeCanvas()"
+    >
+      {{ store.isCanvasMaximized() ? 'Restore UI' : 'Full Canvas' }}
+    </button>
+  </div>
+</section>

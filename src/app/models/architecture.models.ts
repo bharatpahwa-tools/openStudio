@@ -70,10 +70,10 @@ export interface ArchNode {
   cacheHitRatio: number; // Used by Redis & CDN (0-99)
   ttlSeconds: number;
   isFailed: boolean;
-  forwardPercent?: number; // How much of incoming traffic leaves this node (0-100)
+  forwardPercent?: number; // How much incoming traffic leaves this node (0-5000%, e.g. 2000% = 20x)
   successPercent?: number; // Drives "if pass / if fail" edge branches (0-100)
-  asyncPercent?: number; // How much forwarded traffic fans out to queues/events (0-100)
-  storagePercent?: number; // How much forwarded traffic reaches storage (0-100)
+  asyncPercent?: number; // How much forwarded traffic fans out to queues/events (0-5000%)
+  storagePercent?: number; // How much forwarded traffic reaches storage (0-5000%)
   readPercent?: number; // Read/write split for caches and databases (0-100)
   consumePercent?: number; // Draining rate for queues / pub-sub (0-100)
 }
@@ -170,6 +170,7 @@ export interface ArchEdge {
   label: string;
   protocol: EdgeProtocol;
   condition?: EdgeCondition;
+  multiplier?: number; // Requests sent downstream per incoming request (e.g. 2 = 2x DB calls)
 }
 
 export type HealthStatus = 'healthy' | 'elevated' | 'overloaded' | 'offline';
@@ -871,9 +872,23 @@ export function nodeSupportsFlowField(kind: NodeKind, field: NodeFlowFieldKey): 
   return NODE_FLOW_FIELD_KINDS[field].includes(kind);
 }
 
+export const MAX_AMPLIFICATION_PERCENT = 5000;
+export const MAX_EDGE_MULTIPLIER = 100;
+export const EDGE_MULTIPLIER_PRESETS = [0.5, 1, 2, 5, 10, 20] as const;
+
+export function normalizeEdgeMultiplier(value: number | undefined): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 1;
+  return Math.max(0, Math.min(MAX_EDGE_MULTIPLIER, Math.round(value * 100) / 100));
+}
+
 function clampPercent(value: number | undefined, fallback: number): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
   return Math.max(0, Math.min(100, Math.round(value)));
+}
+
+function clampAmplifiablePercent(value: number | undefined, fallback: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.max(0, Math.min(MAX_AMPLIFICATION_PERCENT, Math.round(value)));
 }
 
 export function resolveNodeFlow(
@@ -901,10 +916,10 @@ export function resolveNodeFlow(
             : 100;
 
   return {
-    forwardPercent: clampPercent(node.forwardPercent, 100),
+    forwardPercent: clampAmplifiablePercent(node.forwardPercent, 100),
     successPercent: clampPercent(node.successPercent, node.kind === 'client' ? 100 : 99),
-    asyncPercent: clampPercent(node.asyncPercent, hasStorageTargets ? 35 : 85),
-    storagePercent: clampPercent(node.storagePercent, 100),
+    asyncPercent: clampAmplifiablePercent(node.asyncPercent, hasStorageTargets ? 35 : 85),
+    storagePercent: clampAmplifiablePercent(node.storagePercent, 100),
     readPercent: clampPercent(node.readPercent, defaultRead),
     consumePercent: clampPercent(node.consumePercent, 100),
   };
