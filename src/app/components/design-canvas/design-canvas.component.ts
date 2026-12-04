@@ -1,8 +1,11 @@
 import {
   Component,
+  DestroyRef,
   ElementRef,
   HostListener,
+  afterNextRender,
   computed,
+  effect,
   inject,
   signal,
   viewChild,
@@ -10,11 +13,13 @@ import {
 import {
   ArchEdge,
   ArchNode,
+  EdgeCondition,
   EdgeTelemetry,
   LoadProfile,
   NodeKind,
   NodeTelemetry,
   PortSide,
+  edgeConditionLabel,
 } from '../../models/architecture.models';
 import { StudioStore } from '../../state/studio.store';
 import { ServiceIconComponent } from '../service-icon/service-icon.component';
@@ -86,6 +91,15 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
               }
             </button>
 
+            <button
+              type="button"
+              class="trace-request-btn"
+              [class.active]="store.requestTraceOpen()"
+              (click)="store.startRequestTrace()"
+            >
+              Trace Request
+            </button>
+
             <div class="load-profiles" role="group" aria-label="Traffic load profiles">
               @for (p of loadProfiles; track p.id) {
                 <button
@@ -126,7 +140,9 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
             </div>
             <div
               class="metric-pill"
-              [class.warn]="store.telemetry().errorRatePct > 0 && store.telemetry().errorRatePct <= 5"
+              [class.warn]="
+                store.telemetry().errorRatePct > 0 && store.telemetry().errorRatePct <= 5
+              "
               [class.danger]="store.telemetry().errorRatePct > 5"
             >
               <span class="m-label">Err</span>
@@ -214,14 +230,15 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
       >
         <div
           class="canvas-zoom-bounds"
-          [style.inline-size.px]="STAGE_WIDTH * zoom()"
-          [style.block-size.px]="STAGE_HEIGHT * zoom()"
+          [style.inline-size.px]="stageWidth() * zoom()"
+          [style.block-size.px]="stageHeight() * zoom()"
         >
           <div
             class="canvas-stage"
-            [style.inline-size.px]="STAGE_WIDTH"
-            [style.block-size.px]="STAGE_HEIGHT"
+            [style.inline-size.px]="stageWidth()"
+            [style.block-size.px]="stageHeight()"
             [style.transform]="'scale(' + zoom() + ')'"
+            [style]="stageGridStyle()"
           >
             <svg class="edges-layer" aria-hidden="true">
               <defs>
@@ -282,6 +299,8 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
                     [attr.d]="item.path"
                     class="edge-base"
                     [class.selected]="store.selectedEdgeId() === item.edge.id"
+                    [class.trace-path]="store.isEdgeInRequestTrace(item.edge.id)"
+                    [class.trace-current]="store.isCurrentTraceEdge(item.edge.id)"
                     [class.status-flowing]="item.telemetry.status === 'flowing'"
                     [class.status-heavy]="item.telemetry.status === 'heavy'"
                     [class.status-congested]="
@@ -326,7 +345,9 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
             @for (item of renderedEdges(); track item.edge.id) {
               <div
                 class="edge-pill-group"
-                [class.selected]="store.selectedEdgeId() === item.edge.id || spliceEdgeId() === item.edge.id"
+                [class.selected]="
+                  store.selectedEdgeId() === item.edge.id || spliceEdgeId() === item.edge.id
+                "
                 [style.left.px]="item.labelX"
                 [style.top.px]="item.labelY"
               >
@@ -344,6 +365,9 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
                     <span class="edge-rps broken">DOWN</span>
                   } @else if (item.telemetry.rps > 0) {
                     <span class="edge-rps">{{ formatCompactRps(item.telemetry.rps) }}</span>
+                  }
+                  @if (item.edge.condition && item.edge.condition !== 'always') {
+                    <span class="edge-condition">{{ conditionLabel(item.edge.condition) }}</span>
                   }
                 </button>
                 <button
@@ -384,6 +408,8 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
                 [class.status-elevated]="metric.status === 'elevated'"
                 [class.status-overloaded]="metric.status === 'overloaded'"
                 [class.status-offline]="metric.status === 'offline'"
+                [class.trace-visited]="store.isNodeInRequestTrace(node.id)"
+                [class.trace-current]="store.isCurrentTraceNode(node.id)"
                 [class.snap-target]="wireDraft()?.snappedTargetId === node.id"
                 [style.left.px]="node.x"
                 [style.top.px]="node.y"
@@ -401,9 +427,7 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
                       wireDraft()?.snappedTargetId === node.id &&
                       wireDraft()?.snappedTargetPort === port
                     "
-                    [attr.aria-label]="
-                      'Connect from ' + node.label + ' ' + port + ' port dot'
-                    "
+                    [attr.aria-label]="'Connect from ' + node.label + ' ' + port + ' port dot'"
                     (pointerdown)="onPortPointerDown($event, node, port)"
                     (click)="onPortClick($event, node, port)"
                   ></button>
@@ -413,9 +437,7 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
                   <button
                     type="button"
                     class="node-drag-handle"
-                    [attr.aria-label]="
-                      node.label + ' drag handle. Drag to move or use arrow keys.'
-                    "
+                    [attr.aria-label]="node.label + ' drag handle. Drag to move or use arrow keys.'"
                     (pointerdown)="onNodePointerDown($event, node)"
                     (pointermove)="onNodePointerMove($event)"
                     (lostpointercapture)="onNodeLostCapture()"
@@ -441,8 +463,21 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
                     (click)="onDuplicateNode($event, node.id)"
                   >
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                      <rect x="8" y="8" width="11" height="11" rx="2.5" stroke="currentColor" stroke-width="1.9" />
-                      <path d="M16 8V6.5A2.5 2.5 0 0 0 13.5 4H6.5A2.5 2.5 0 0 0 4 6.5v7A2.5 2.5 0 0 0 6.5 16H8" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
+                      <rect
+                        x="8"
+                        y="8"
+                        width="11"
+                        height="11"
+                        rx="2.5"
+                        stroke="currentColor"
+                        stroke-width="1.9"
+                      />
+                      <path
+                        d="M16 8V6.5A2.5 2.5 0 0 0 13.5 4H6.5A2.5 2.5 0 0 0 4 6.5v7A2.5 2.5 0 0 0 6.5 16H8"
+                        stroke="currentColor"
+                        stroke-width="1.9"
+                        stroke-linecap="round"
+                      />
                     </svg>
                   </button>
                   <button
@@ -450,19 +485,40 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
                     class="chaos-dot-btn"
                     [class.failed]="node.isFailed"
                     [attr.aria-label]="
-                      node.isFailed
-                        ? 'Restore ' + node.label
-                        : 'Simulate failure on ' + node.label
+                      node.isFailed ? 'Restore ' + node.label : 'Simulate failure on ' + node.label
                     "
                     (click)="onToggleFailure($event, node.id)"
                   >
                     @if (node.isFailed) {
-                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                        <path d="M4 12a8 8 0 1 0 2.4-5.7L4 8.5M4 4v4.5h4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                      <svg
+                        width="12"
+                        height="12"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        aria-hidden="true"
+                      >
+                        <path
+                          d="M4 12a8 8 0 1 0 2.4-5.7L4 8.5M4 4v4.5h4.5"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        />
                       </svg>
                     } @else {
-                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                        <path d="M13.5 2.5 6 13h6l-1.5 8.5L18 11h-6l1.5-8.5Z" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" />
+                      <svg
+                        width="12"
+                        height="12"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        aria-hidden="true"
+                      >
+                        <path
+                          d="M13.5 2.5 6 13h6l-1.5 8.5L18 11h-6l1.5-8.5Z"
+                          stroke="currentColor"
+                          stroke-width="1.9"
+                          stroke-linejoin="round"
+                        />
                       </svg>
                     }
                   </button>
@@ -479,7 +535,8 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
                   <div class="node-metrics">
                     <div class="telemetry-row">
                       <span class="rps-text">
-                        {{ formatCompactRps(metric.incomingRps) }} / {{ formatCompactRps(metric.maxCapacityRps) }}
+                        {{ formatCompactRps(metric.incomingRps) }} /
+                        {{ formatCompactRps(metric.maxCapacityRps) }}
                       </span>
                       <span class="util-text" [class]="'util-' + metric.status">
                         {{ metric.utilizationPct }}%
@@ -500,9 +557,7 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
             @if (store.nodes().length === 0) {
               <div class="empty-canvas-state">
                 <h2>Canvas Ready</h2>
-                <p>
-                  Add components from the left panel and drag between port dots to connect.
-                </p>
+                <p>Add components from the left panel and drag between port dots to connect.</p>
               </div>
             }
           </div>
@@ -517,7 +572,7 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
           (click)="onMinimapClick($event)"
         >
           <svg
-            [attr.viewBox]="'0 0 ' + STAGE_WIDTH + ' ' + STAGE_HEIGHT"
+            [attr.viewBox]="'0 0 ' + stageWidth() + ' ' + stageHeight()"
             width="148"
             height="76"
             class="minimap-svg"
@@ -574,7 +629,13 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
           (click)="store.undo()"
         >
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+            <path
+              d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
           </svg>
         </button>
         <button
@@ -586,7 +647,13 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
           (click)="store.redo()"
         >
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path d="m15 14 5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+            <path
+              d="m15 14 5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
           </svg>
         </button>
         <span class="zoom-divider" aria-hidden="true"></span>
@@ -639,9 +706,7 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
           type="button"
           class="zoom-fit-btn maximize-btn"
           [class.active]="store.isCanvasMaximized()"
-          [attr.aria-label]="
-            store.isCanvasMaximized() ? 'Restore all panels' : 'Maximize canvas'
-          "
+          [attr.aria-label]="store.isCanvasMaximized() ? 'Restore all panels' : 'Maximize canvas'"
           (click)="store.toggleMaximizeCanvas()"
         >
           {{ store.isCanvasMaximized() ? 'Restore UI' : 'Full Canvas' }}
@@ -721,6 +786,24 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
     .flow-toggle-btn.running {
       background: var(--status-ok-bg);
       color: var(--status-ok);
+    }
+
+    .trace-request-btn {
+      font: inherit;
+      font-size: 0.75rem;
+      font-weight: 600;
+      padding: 0.3125rem 0.75rem;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--border-subtle);
+      background: var(--surface-elevated);
+      color: var(--text-primary);
+      cursor: pointer;
+    }
+
+    .trace-request-btn:hover,
+    .trace-request-btn.active {
+      border-color: var(--accent);
+      color: var(--accent-on-tonal);
     }
 
     .pulse-dot {
@@ -925,8 +1008,6 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
       position: relative;
       transform-origin: 0 0;
       background-color: var(--surface-canvas);
-      background-image: radial-gradient(var(--canvas-dot) 1.2px, transparent 1.2px);
-      background-size: 24px 24px;
     }
 
     .edges-layer {
@@ -942,6 +1023,7 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
       fill: none;
       stroke: transparent;
       stroke-width: 22;
+      vector-effect: non-scaling-stroke;
       pointer-events: stroke;
       cursor: pointer;
     }
@@ -950,7 +1032,10 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
       fill: none;
       stroke: var(--edge-idle);
       stroke-width: 2.25;
-      transition: stroke 150ms ease, stroke-width 150ms ease;
+      vector-effect: non-scaling-stroke;
+      transition:
+        stroke 150ms ease,
+        stroke-width 150ms ease;
     }
 
     .edge-base.protocol-async {
@@ -975,11 +1060,25 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
       stroke-width: 3;
     }
 
+    .edge-base.trace-path {
+      stroke: var(--accent);
+      stroke-width: 3.25;
+      filter: drop-shadow(0 0 5px color-mix(in oklab, var(--accent) 65%, transparent));
+    }
+
+    .edge-base.trace-current {
+      stroke-dasharray: 7 5;
+      @media (prefers-reduced-motion: no-preference) {
+        animation: dash-flow 0.9s linear infinite;
+      }
+    }
+
     .edge-flow-overlay {
       fill: none;
       stroke: var(--edge-flowing);
       stroke-width: 2;
       stroke-dasharray: 4 14;
+      vector-effect: non-scaling-stroke;
       opacity: 0.85;
       @media (prefers-reduced-motion: no-preference) {
         animation: dash-flow 1.3s linear infinite;
@@ -1017,6 +1116,7 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
       stroke: var(--accent);
       stroke-width: 2.25;
       stroke-dasharray: 6 4;
+      vector-effect: non-scaling-stroke;
     }
 
     .edge-pill-group {
@@ -1074,7 +1174,9 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
       cursor: pointer;
       opacity: 0;
       pointer-events: none;
-      transition: opacity 120ms ease, background-color 120ms ease;
+      transition:
+        opacity 120ms ease,
+        background-color 120ms ease;
     }
 
     .edge-pill-group:hover .edge-splice-btn,
@@ -1149,6 +1251,16 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
       color: var(--status-err);
     }
 
+    .edge-condition {
+      padding: 0.0625rem 0.375rem;
+      border-radius: var(--radius-pill);
+      background: color-mix(in oklab, var(--accent) 16%, transparent);
+      color: var(--accent-on-tonal);
+      font-size: 0.58rem;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
     .arch-node {
       position: absolute;
       inline-size: 276px;
@@ -1165,7 +1277,9 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
       flex-direction: column;
       justify-content: space-between;
       z-index: 5;
-      transition: transform 140ms ease, background 140ms ease;
+      transition:
+        transform 140ms ease,
+        background 140ms ease;
 
       @starting-style {
         opacity: 0;
@@ -1176,7 +1290,8 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
     .arch-node:hover {
       background:
         var(--glass-node-bg) padding-box,
-        linear-gradient(145deg, var(--text-primary), var(--border-strong), var(--text-primary)) border-box;
+        linear-gradient(145deg, var(--text-primary), var(--border-strong), var(--text-primary))
+          border-box;
     }
 
     .arch-node.selected {
@@ -1184,6 +1299,19 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
       background:
         var(--glass-node-bg) padding-box,
         linear-gradient(var(--accent), var(--accent)) border-box;
+    }
+
+    .arch-node.trace-visited {
+      box-shadow: 0 0 0 2px color-mix(in oklab, var(--accent) 45%, transparent);
+    }
+
+    .arch-node.trace-current {
+      box-shadow:
+        0 0 0 3px var(--accent),
+        0 0 24px color-mix(in oklab, var(--accent) 45%, transparent);
+      @media (prefers-reduced-motion: no-preference) {
+        animation: trace-glow 1.4s ease-in-out infinite;
+      }
     }
 
     .canvas-shell.dark-canvas .arch-node {
@@ -1198,7 +1326,13 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
     .canvas-shell.dark-canvas .arch-node:hover {
       background:
         var(--glass-node-bg) padding-box,
-        linear-gradient(145deg, rgb(255 255 255 / 0.92), rgb(255 255 255 / 0.4), rgb(255 255 255 / 0.85)) border-box;
+        linear-gradient(
+            145deg,
+            rgb(255 255 255 / 0.92),
+            rgb(255 255 255 / 0.4),
+            rgb(255 255 255 / 0.85)
+          )
+          border-box;
     }
 
     .canvas-shell.dark-canvas .arch-node.selected {
@@ -1256,7 +1390,10 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
       cursor: crosshair;
       z-index: 8;
       opacity: 0.35;
-      transition: transform 120ms ease, opacity 120ms ease, background-color 120ms ease;
+      transition:
+        transform 120ms ease,
+        opacity 120ms ease,
+        background-color 120ms ease;
     }
 
     .port-dot::after {
@@ -1411,7 +1548,9 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
       padding: 0;
       cursor: pointer;
       opacity: 0;
-      transition: opacity 120ms ease, background-color 120ms ease;
+      transition:
+        opacity 120ms ease,
+        background-color 120ms ease;
     }
 
     .arch-node:hover .dup-dot-btn,
@@ -1438,7 +1577,9 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
       padding: 0;
       cursor: pointer;
       opacity: 0.55;
-      transition: opacity 120ms ease, background-color 120ms ease;
+      transition:
+        opacity 120ms ease,
+        background-color 120ms ease;
     }
 
     .arch-node:hover .chaos-dot-btn,
@@ -1502,7 +1643,9 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
     .load-bar-fill {
       block-size: 100%;
       border-radius: var(--radius-pill);
-      transition: width 220ms ease, background-color 220ms ease;
+      transition:
+        width 220ms ease,
+        background-color 220ms ease;
     }
 
     .fill-healthy {
@@ -1671,17 +1814,42 @@ const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left'];
         opacity: 0.72;
       }
     }
+
+    @keyframes trace-glow {
+      0%,
+      100% {
+        box-shadow:
+          0 0 0 3px var(--accent),
+          0 0 18px color-mix(in oklab, var(--accent) 35%, transparent);
+      }
+      50% {
+        box-shadow:
+          0 0 0 3px var(--accent),
+          0 0 30px color-mix(in oklab, var(--accent) 65%, transparent);
+      }
+    }
   `,
 })
 export class DesignCanvasComponent {
   protected readonly store = inject(StudioStore);
   protected readonly Math = Math;
-  protected readonly STAGE_WIDTH = STAGE_WIDTH;
-  protected readonly STAGE_HEIGHT = STAGE_HEIGHT;
   protected readonly MIN_ZOOM = MIN_ZOOM;
   protected readonly MAX_ZOOM = MAX_ZOOM;
   protected readonly portSides = PORT_SIDES;
   private readonly canvasSurface = viewChild<ElementRef<HTMLElement>>('canvasSurface');
+  private readonly destroyRef = inject(DestroyRef);
+  private resizeObserver: ResizeObserver | null = null;
+
+  constructor() {
+    afterNextRender(() => {
+      this.onSurfaceScroll();
+      const surface = this.canvasSurface()?.nativeElement;
+      if (!surface || typeof ResizeObserver === 'undefined') return;
+      this.resizeObserver = new ResizeObserver(() => this.onSurfaceScroll());
+      this.resizeObserver.observe(surface);
+      this.destroyRef.onDestroy(() => this.resizeObserver?.disconnect());
+    });
+  }
 
   protected readonly loadProfiles: { id: LoadProfile; label: string }[] = [
     { id: 'normal', label: 'Normal' },
@@ -1690,9 +1858,17 @@ export class DesignCanvasComponent {
   ];
 
   private nodeDragSession: NodeDragSession | null = null;
-  private panSession: { pointerId: number; startX: number; startY: number; scrollLeft: number; scrollTop: number } | null = null;
+  private panSession: {
+    pointerId: number;
+    startX: number;
+    startY: number;
+    scrollLeft: number;
+    scrollTop: number;
+  } | null = null;
   protected readonly NODE_WIDTH = NODE_WIDTH;
   protected readonly NODE_HEIGHT = NODE_HEIGHT;
+  protected readonly conditionLabel = (condition?: EdgeCondition): string =>
+    edgeConditionLabel(condition);
   protected readonly draggingNodeId = signal<string | null>(null);
   protected readonly wireDraft = signal<WireDraft | null>(null);
   protected readonly zoom = signal<number>(1);
@@ -1706,6 +1882,25 @@ export class DesignCanvasComponent {
     h: 560,
   });
 
+  private readonly traceFocusEffect = effect(() => {
+    const isOpen = this.store.requestTraceOpen();
+    const trace = this.store.requestTrace();
+    const step = this.store.requestTraceStep();
+    if (!isOpen || !trace) return;
+
+    const hop = trace.hops[step];
+    if (!hop) return;
+    const node = this.store.nodes().find((item) => item.id === hop.nodeId);
+    if (!node) return;
+
+    const focus = () => this.centerNodeInCanvas(node);
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(focus);
+    } else {
+      queueMicrotask(focus);
+    }
+  });
+
   protected readonly spliceOptions: { kind: NodeKind; label: string }[] = [
     { kind: 'rate-limiter', label: 'Rate Limiter' },
     { kind: 'api-gateway', label: 'API Gateway' },
@@ -1714,14 +1909,39 @@ export class DesignCanvasComponent {
     { kind: 'message-queue', label: 'Message Queue' },
   ];
 
+  protected readonly stageWidth = computed(() => {
+    const nodesRight = this.store
+      .nodes()
+      .reduce((max, node) => Math.max(max, node.x + NODE_WIDTH), 0);
+    const viewportWidth = this.scrollTick().w / Math.max(0.1, this.zoom());
+    return Math.ceil(Math.max(STAGE_WIDTH, nodesRight + 1200, viewportWidth + 600));
+  });
+
+  protected readonly stageHeight = computed(() => {
+    const nodesBottom = this.store
+      .nodes()
+      .reduce((max, node) => Math.max(max, node.y + NODE_HEIGHT), 0);
+    const viewportHeight = this.scrollTick().h / Math.max(0.1, this.zoom());
+    return Math.ceil(Math.max(STAGE_HEIGHT, nodesBottom + 900, viewportHeight + 500));
+  });
+
+  protected readonly stageGridStyle = computed(() => {
+    const gridSize = 24 / this.zoom();
+    const dotSize = 1.2 / this.zoom();
+    return {
+      backgroundImage: `radial-gradient(var(--canvas-dot) ${dotSize}px, transparent ${dotSize}px)`,
+      backgroundSize: `${gridSize}px ${gridSize}px`,
+    };
+  });
+
   protected readonly viewportBox = computed(() => {
     const s = this.scrollTick();
     const scale = this.zoom();
     return {
       x: Math.max(0, Math.round(s.left / scale)),
       y: Math.max(0, Math.round(s.top / scale)),
-      w: Math.min(STAGE_WIDTH, Math.max(120, Math.round(s.w / scale))),
-      h: Math.min(STAGE_HEIGHT, Math.max(80, Math.round(s.h / scale))),
+      w: Math.min(this.stageWidth(), Math.max(120, Math.round(s.w / scale))),
+      h: Math.min(this.stageHeight(), Math.max(80, Math.round(s.h / scale))),
     };
   });
 
@@ -1804,9 +2024,7 @@ export class DesignCanvasComponent {
     const target = event.target as HTMLElement | null;
     if (
       target &&
-      (target.tagName === 'INPUT' ||
-        target.tagName === 'TEXTAREA' ||
-        target.tagName === 'SELECT')
+      (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')
     ) {
       return;
     }
@@ -1932,15 +2150,27 @@ export class DesignCanvasComponent {
 
     const scaleX = surface.clientWidth / contentW;
     const scaleY = surface.clientHeight / contentH;
-    const nextZoom = Number(
-      Math.max(MIN_ZOOM, Math.min(1.2, Math.min(scaleX, scaleY))).toFixed(2),
-    );
+    const nextZoom = Number(Math.max(MIN_ZOOM, Math.min(1.2, Math.min(scaleX, scaleY))).toFixed(2));
     this.zoom.set(nextZoom);
 
     queueMicrotask(() => {
       surface.scrollLeft = Math.max(0, (minX - padding) * nextZoom);
       surface.scrollTop = Math.max(0, (minY - padding) * nextZoom);
     });
+  }
+
+  private centerNodeInCanvas(node: ArchNode): void {
+    const surface = this.canvasSurface()?.nativeElement;
+    if (!surface) return;
+
+    const scale = this.zoom();
+    const maxLeft = Math.max(0, this.stageWidth() * scale - surface.clientWidth);
+    const maxTop = Math.max(0, this.stageHeight() * scale - surface.clientHeight);
+    const targetLeft = (node.x + NODE_WIDTH / 2) * scale - surface.clientWidth / 2;
+    const targetTop = (node.y + NODE_HEIGHT / 2) * scale - surface.clientHeight / 2;
+
+    surface.scrollLeft = Math.max(0, Math.min(maxLeft, targetLeft));
+    surface.scrollTop = Math.max(0, Math.min(maxTop, targetTop));
   }
 
   protected onCanvasWheel(event: WheelEvent): void {
@@ -2037,8 +2267,8 @@ export class DesignCanvasComponent {
     const rx = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
     const ry = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
     const scale = this.zoom();
-    surface.scrollLeft = Math.max(0, rx * STAGE_WIDTH * scale - surface.clientWidth / 2);
-    surface.scrollTop = Math.max(0, ry * STAGE_HEIGHT * scale - surface.clientHeight / 2);
+    surface.scrollLeft = Math.max(0, rx * this.stageWidth() * scale - surface.clientWidth / 2);
+    surface.scrollTop = Math.max(0, ry * this.stageHeight() * scale - surface.clientHeight / 2);
     this.onSurfaceScroll();
   }
 
@@ -2066,8 +2296,7 @@ export class DesignCanvasComponent {
 
   protected onCanvasDrop(event: DragEvent): void {
     const kind = event.dataTransfer?.getData('application/x-sysdesign-node-kind') as
-      | NodeKind
-      | undefined;
+      NodeKind | undefined;
     if (!kind) return;
     event.preventDefault();
 
@@ -2075,11 +2304,7 @@ export class DesignCanvasComponent {
     this.store.addNode(kind, coords.x - NODE_WIDTH / 2, coords.y - NODE_HEIGHT / 2);
   }
 
-  protected onPortPointerDown(
-    event: PointerEvent,
-    node: ArchNode,
-    port: PortSide,
-  ): void {
+  protected onPortPointerDown(event: PointerEvent, node: ArchNode, port: PortSide): void {
     if (event.button !== 0) return;
     event.stopPropagation();
     event.preventDefault();
@@ -2112,8 +2337,14 @@ export class DesignCanvasComponent {
     if (this.panSession && this.panSession.pointerId === event.pointerId) {
       const surface = this.canvasSurface()?.nativeElement;
       if (surface) {
-        surface.scrollLeft = Math.max(0, this.panSession.scrollLeft - (event.clientX - this.panSession.startX));
-        surface.scrollTop = Math.max(0, this.panSession.scrollTop - (event.clientY - this.panSession.startY));
+        surface.scrollLeft = Math.max(
+          0,
+          this.panSession.scrollLeft - (event.clientX - this.panSession.startX),
+        );
+        surface.scrollTop = Math.max(
+          0,
+          this.panSession.scrollTop - (event.clientY - this.panSession.startY),
+        );
         this.onSurfaceScroll();
       }
       return;
@@ -2315,23 +2546,11 @@ export class DesignCanvasComponent {
 
     const sPort: PortSide =
       explicitSourcePort ??
-      (Math.abs(dx) >= Math.abs(dy)
-        ? dx >= 0
-          ? 'right'
-          : 'left'
-        : dy >= 0
-          ? 'bottom'
-          : 'top');
+      (Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? 'right' : 'left') : dy >= 0 ? 'bottom' : 'top');
 
     const tPort: PortSide =
       explicitTargetPort ??
-      (Math.abs(dx) >= Math.abs(dy)
-        ? dx >= 0
-          ? 'left'
-          : 'right'
-        : dy >= 0
-          ? 'top'
-          : 'bottom');
+      (Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? 'left' : 'right') : dy >= 0 ? 'top' : 'bottom');
 
     const p1 = this.getPortCoords(source, sPort);
     const p2 = this.getPortCoords(target, tPort);

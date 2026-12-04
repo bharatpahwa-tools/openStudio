@@ -17,9 +17,33 @@ import { StudioStore } from '../../state/studio.store';
         >
           <span class="brand-mark" aria-hidden="true">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none">
-              <rect x="3" y="4" width="7" height="6" rx="2" stroke="currentColor" stroke-width="2" />
-              <rect x="14" y="4" width="7" height="6" rx="2" stroke="currentColor" stroke-width="2" />
-              <rect x="8.5" y="14" width="7" height="6" rx="2" stroke="currentColor" stroke-width="2" />
+              <rect
+                x="3"
+                y="4"
+                width="7"
+                height="6"
+                rx="2"
+                stroke="currentColor"
+                stroke-width="2"
+              />
+              <rect
+                x="14"
+                y="4"
+                width="7"
+                height="6"
+                rx="2"
+                stroke="currentColor"
+                stroke-width="2"
+              />
+              <rect
+                x="8.5"
+                y="14"
+                width="7"
+                height="6"
+                rx="2"
+                stroke="currentColor"
+                stroke-width="2"
+              />
               <path d="M6.5 10v2.5h11V10M12 12.5V14" stroke="currentColor" stroke-width="1.75" />
             </svg>
           </span>
@@ -62,6 +86,16 @@ import { StudioStore } from '../../state/studio.store';
           }
         </button>
 
+        <button
+          type="button"
+          class="pill-btn pill-tonal"
+          [class.pill-primary]="store.requirementsOpen()"
+          [attr.aria-pressed]="store.requirementsOpen()"
+          (click)="store.toggleRequirements()"
+        >
+          Requirements
+        </button>
+
         <button type="button" class="pill-btn pill-tonal" (click)="store.toggleCapacityDrawer()">
           Capacity
         </button>
@@ -70,13 +104,21 @@ import { StudioStore } from '../../state/studio.store';
           Costing
         </button>
 
+        <button
+          type="button"
+          class="pill-btn pill-tonal"
+          [class.pill-primary]="store.backendDesignOpen()"
+          [attr.aria-pressed]="store.backendDesignOpen()"
+          (click)="store.toggleBackendDesignDrawer()"
+        >
+          API &amp; Data
+        </button>
+
         <button type="button" class="pill-btn pill-tonal" (click)="store.toggleSnapshotsDrawer()">
           Saved ({{ store.snapshots().length }})
         </button>
 
-        <label for="open-project-input" class="pill-btn pill-tonal open-file-label">
-          Open
-        </label>
+        <label for="open-project-input" class="pill-btn pill-tonal open-file-label"> Open </label>
         <input
           id="open-project-input"
           type="file"
@@ -104,7 +146,9 @@ import { StudioStore } from '../../state/studio.store';
         <button
           type="button"
           class="icon-pill-btn"
-          [attr.aria-label]="store.theme() === 'light' ? 'Switch to dark mode' : 'Switch to light mode'"
+          [attr.aria-label]="
+            store.theme() === 'light' ? 'Switch to dark mode' : 'Switch to light mode'
+          "
           (click)="store.toggleTheme()"
         >
           @if (store.theme() === 'light') {
@@ -184,7 +228,9 @@ import { StudioStore } from '../../state/studio.store';
       background: transparent;
       color: var(--text-primary);
       cursor: pointer;
-      transition: background-color 140ms ease, border-color 140ms ease;
+      transition:
+        background-color 140ms ease,
+        border-color 140ms ease;
     }
 
     .brand-home-btn:hover {
@@ -260,7 +306,9 @@ import { StudioStore } from '../../state/studio.store';
       border: 1px solid transparent;
       cursor: pointer;
       white-space: nowrap;
-      transition: background-color 140ms ease, transform 100ms ease;
+      transition:
+        background-color 140ms ease,
+        transform 100ms ease;
     }
 
     .pill-btn:active {

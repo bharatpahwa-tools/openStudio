@@ -14,7 +14,13 @@ export type NodeKind =
   | 'object-storage'
   | 'search-index'
   | 'notification'
-  | 'monitoring';
+  | 'monitoring'
+  | 'dns'
+  | 'waf'
+  | 'auth-service'
+  | 'websocket-gateway'
+  | 'stream-processor'
+  | 'vector-db';
 
 export type PortSide = 'top' | 'right' | 'bottom' | 'left';
 
@@ -28,13 +34,9 @@ export type SampleScenarioId =
   | 'ecommerce-platform'
   | 'event-observability';
 
-export type EdgeProtocol =
-  | 'sync-http'
-  | 'cache'
-  | 'lock'
-  | 'async-queue'
-  | 'db-rw'
-  | 'replication';
+export type EdgeProtocol = 'sync-http' | 'cache' | 'lock' | 'async-queue' | 'db-rw' | 'replication';
+
+export type EdgeCondition = 'always' | 'on-pass' | 'on-fail' | 'cache-hit' | 'cache-miss';
 
 export type PaletteCategory = 'Edge' | 'Compute' | 'Data & Storage' | 'Async & Platform';
 
@@ -68,6 +70,12 @@ export interface ArchNode {
   cacheHitRatio: number; // Used by Redis & CDN (0-99)
   ttlSeconds: number;
   isFailed: boolean;
+  forwardPercent?: number; // How much of incoming traffic leaves this node (0-100)
+  successPercent?: number; // Drives "if pass / if fail" edge branches (0-100)
+  asyncPercent?: number; // How much forwarded traffic fans out to queues/events (0-100)
+  storagePercent?: number; // How much forwarded traffic reaches storage (0-100)
+  readPercent?: number; // Read/write split for caches and databases (0-100)
+  consumePercent?: number; // Draining rate for queues / pub-sub (0-100)
 }
 
 export interface CloudServicePreset {
@@ -81,10 +89,7 @@ export interface CloudServicePreset {
 }
 
 export type ArchitectureCostProfile =
-  | 'cloud-managed'
-  | 'multi-region'
-  | 'kubernetes'
-  | 'serverless';
+  'cloud-managed' | 'multi-region' | 'kubernetes' | 'serverless';
 
 export type AzRedundancyMode = 'single-az' | 'multi-az';
 
@@ -164,6 +169,7 @@ export interface ArchEdge {
   targetPort?: PortSide;
   label: string;
   protocol: EdgeProtocol;
+  condition?: EdgeCondition;
 }
 
 export type HealthStatus = 'healthy' | 'elevated' | 'overloaded' | 'offline';
@@ -178,12 +184,54 @@ export interface NodeTelemetry {
   estimatedLatencyMs: number;
   status: HealthStatus;
   isSpof: boolean;
+  readRps?: number;
+  writeRps?: number;
 }
 
 export interface EdgeTelemetry {
   edgeId: string;
   rps: number;
   status: 'idle' | 'flowing' | 'heavy' | 'congested' | 'broken';
+}
+
+export type RequestTraceOutcome = 'served' | 'async' | 'failed';
+
+export interface RequestTraceHop {
+  nodeId: string;
+  label: string;
+  kind: NodeKind;
+  incomingRps: number;
+  utilizationPct: number;
+  latencyMs: number;
+  status: HealthStatus;
+  branch: string;
+  detail: string;
+}
+
+export interface RequestTraceResult {
+  id: string;
+  outcome: RequestTraceOutcome;
+  hops: RequestTraceHop[];
+  edgeIds: string[];
+  totalLatencyMs: number;
+  startedAt: string;
+}
+
+export type NodeFlowFieldKey =
+  | 'forwardPercent'
+  | 'successPercent'
+  | 'asyncPercent'
+  | 'storagePercent'
+  | 'readPercent'
+  | 'consumePercent';
+
+export interface NodeFlowValues {
+  forwardPercent: number;
+  successPercent: number;
+  asyncPercent: number;
+  storagePercent: number;
+  readPercent: number;
+  consumePercent: number;
 }
 
 export interface SystemTelemetrySummary {
@@ -260,6 +308,48 @@ export interface ProjectBranding {
   logoDataUrl: string | null;
 }
 
+export type ApiMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'WS';
+
+export type ApiAuth = 'public' | 'user' | 'service' | 'admin';
+
+export interface ApiEndpoint {
+  id: string;
+  serviceId: string | null;
+  method: ApiMethod;
+  path: string;
+  name: string;
+  auth: ApiAuth;
+  summary: string;
+  request: string;
+  response: string;
+  errors: string;
+}
+
+export interface EntityField {
+  id: string;
+  name: string;
+  type: string;
+  isPrimaryKey: boolean;
+  isNullable: boolean;
+}
+
+export type EntityRelationKind = '1:1' | '1:N' | 'N:1' | 'N:M';
+
+export interface EntityRelation {
+  id: string;
+  targetEntityId: string;
+  kind: EntityRelationKind;
+  label: string;
+}
+
+export interface DataEntity {
+  id: string;
+  name: string;
+  description: string;
+  fields: EntityField[];
+  relations: EntityRelation[];
+}
+
 export type RoundRequirementType = 'functional' | 'non-functional';
 
 export interface RoundChecklistItem {
@@ -276,8 +366,40 @@ export interface SavedProjectFile {
   branding: ProjectBranding;
   costConfig?: InfraCostConfig;
   roundChecklist?: RoundChecklistItem[];
+  apiEndpoints?: ApiEndpoint[];
+  dataEntities?: DataEntity[];
   nodes: ArchNode[];
   edges: ArchEdge[];
+}
+
+export interface StudioSessionWorkspace {
+  scenario: SampleScenarioId;
+  loadProfile: LoadProfile;
+  customRps: number;
+  branding: ProjectBranding;
+  costConfig: InfraCostConfig;
+  capacityInputs: CapacityInputs;
+  roundChecklist: RoundChecklistItem[];
+  apiEndpoints?: ApiEndpoint[];
+  dataEntities?: DataEntity[];
+  snapshots: ArchitectureSnapshot[];
+  nodes: ArchNode[];
+  edges: ArchEdge[];
+  selectedNodeId: string | null;
+  selectedEdgeId: string | null;
+}
+
+export interface StudioSession extends StudioSessionWorkspace {
+  id: string;
+  name: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PersistedStudioSessions {
+  version: 2;
+  activeSessionId: string;
+  sessions: StudioSession[];
 }
 
 export const PALETTE_CATALOG: PaletteItem[] = [
@@ -314,11 +436,7 @@ export const PALETTE_CATALOG: PaletteItem[] = [
     shortTag: 'LB',
     category: 'Edge',
     defaultRole: 'L7 Round-Robin + Health Checks',
-    roleOptions: [
-      'L7 Round-Robin + Health Checks',
-      'L4 Least Connections',
-      'Geo-DNS + Anycast LB',
-    ],
+    roleOptions: ['L7 Round-Robin + Health Checks', 'L4 Least Connections', 'Geo-DNS + Anycast LB'],
     defaultReplicas: 2,
     defaultCapacityPerReplica: 12000,
     costPerReplica: 85,
@@ -355,6 +473,50 @@ export const PALETTE_CATALOG: PaletteItem[] = [
     defaultNotes: 'Protects downstream services from abusive bursts and scrapers.',
     accentColor: '#b06000',
   },
+  {
+    kind: 'dns',
+    label: 'DNS / GeoDNS',
+    shortTag: 'DNS',
+    category: 'Edge',
+    defaultRole: 'Geo-Routing + Failover',
+    roleOptions: [
+      'Geo-Routing + Failover',
+      'Authoritative DNS + TTL',
+      'Latency-Based Regional Routing',
+    ],
+    defaultReplicas: 2,
+    defaultCapacityPerReplica: 30000,
+    costPerReplica: 40,
+    defaultNotes:
+      'Resolves regions, routes users to the nearest healthy edge, and drives failover.',
+    accentColor: '#6366f1',
+  },
+  {
+    kind: 'waf',
+    label: 'WAF / DDoS Shield',
+    shortTag: 'WAF',
+    category: 'Edge',
+    defaultRole: 'L7 Filtering + Bot Defense',
+    roleOptions: ['L7 Filtering + Bot Defense', 'OWASP Rule Engine', 'DDoS Scrubbing + Challenge'],
+    defaultReplicas: 2,
+    defaultCapacityPerReplica: 20000,
+    costPerReplica: 75,
+    defaultNotes: 'Blocks malicious requests before they reach gateways or application servers.',
+    accentColor: '#b91c1c',
+  },
+  {
+    kind: 'auth-service',
+    label: 'Auth / Identity',
+    shortTag: 'AUTH',
+    category: 'Edge',
+    defaultRole: 'OIDC / JWT Validation',
+    roleOptions: ['OIDC / JWT Validation', 'Session + Token Issuer', 'SSO / MFA Broker'],
+    defaultReplicas: 2,
+    defaultCapacityPerReplica: 6000,
+    costPerReplica: 95,
+    defaultNotes: 'Validates tokens, manages sessions, and centralizes identity and access policy.',
+    accentColor: '#7c3aed',
+  },
 
   // Compute
   {
@@ -383,6 +545,23 @@ export const PALETTE_CATALOG: PaletteItem[] = [
     defaultNotes: 'Processes queued jobs off the critical request path.',
     accentColor: '#188038',
   },
+  {
+    kind: 'websocket-gateway',
+    label: 'WebSocket Gateway',
+    shortTag: 'WS',
+    category: 'Compute',
+    defaultRole: 'Persistent Connection Fan-Out',
+    roleOptions: [
+      'Persistent Connection Fan-Out',
+      'Presence & Channel Registry',
+      'Live Events + Typing Gateway',
+    ],
+    defaultReplicas: 3,
+    defaultCapacityPerReplica: 9000,
+    costPerReplica: 120,
+    defaultNotes: 'Maintains long-lived sockets and pushes live events to connected clients.',
+    accentColor: '#0891b2',
+  },
 
   // Data & Storage
   {
@@ -409,11 +588,7 @@ export const PALETTE_CATALOG: PaletteItem[] = [
     shortTag: 'SQL',
     category: 'Data & Storage',
     defaultRole: 'Primary + Read Replica',
-    roleOptions: [
-      'Primary + Read Replica',
-      'Single Primary (ACID)',
-      'Sharded Cluster (By Key)',
-    ],
+    roleOptions: ['Primary + Read Replica', 'Single Primary (ACID)', 'Sharded Cluster (By Key)'],
     defaultReplicas: 2,
     defaultCapacityPerReplica: 1800,
     costPerReplica: 290,
@@ -456,16 +631,26 @@ export const PALETTE_CATALOG: PaletteItem[] = [
     shortTag: 'SRC',
     category: 'Data & Storage',
     defaultRole: 'Full-Text Inverted Index',
-    roleOptions: [
-      'Full-Text Inverted Index',
-      'Geo + Faceted Search',
-      'Vector + Keyword Hybrid',
-    ],
+    roleOptions: ['Full-Text Inverted Index', 'Geo + Faceted Search', 'Vector + Keyword Hybrid'],
     defaultReplicas: 2,
     defaultCapacityPerReplica: 3500,
     costPerReplica: 210,
     defaultNotes: 'Powers low-latency autocomplete, filtering, and full-text queries.',
     accentColor: '#e37400',
+  },
+  {
+    kind: 'vector-db',
+    label: 'Vector Database',
+    shortTag: 'VEC',
+    category: 'Data & Storage',
+    defaultRole: 'Embedding ANN Search',
+    roleOptions: ['Embedding ANN Search', 'RAG Knowledge Index', 'Semantic Similarity Store'],
+    defaultReplicas: 3,
+    defaultCapacityPerReplica: 2500,
+    costPerReplica: 260,
+    defaultNotes:
+      'Stores embeddings and serves low-latency nearest-neighbor retrieval for AI features.',
+    accentColor: '#4f46e5',
   },
 
   // Async & Platform
@@ -496,12 +681,34 @@ export const PALETTE_CATALOG: PaletteItem[] = [
     accentColor: '#c25e00',
   },
   {
+    kind: 'stream-processor',
+    label: 'Stream Processor',
+    shortTag: 'STRM',
+    category: 'Async & Platform',
+    defaultRole: 'Kafka Streams / Flink Windows',
+    roleOptions: [
+      'Kafka Streams / Flink Windows',
+      'Stateful Event Aggregation',
+      'Real-Time Enrichment Pipeline',
+    ],
+    defaultReplicas: 3,
+    defaultCapacityPerReplica: 8000,
+    costPerReplica: 150,
+    defaultNotes:
+      'Consumes event streams, maintains state, and emits windowed or enriched results.',
+    accentColor: '#c2410c',
+  },
+  {
     kind: 'notification',
     label: 'Notification Service',
     shortTag: 'NTF',
     category: 'Async & Platform',
     defaultRole: 'Email / SMS / Push Fan-Out',
-    roleOptions: ['Email / SMS / Push Fan-Out', 'Priority Transactional Alerts', 'Batch Digest Sender'],
+    roleOptions: [
+      'Email / SMS / Push Fan-Out',
+      'Priority Transactional Alerts',
+      'Batch Digest Sender',
+    ],
     defaultReplicas: 2,
     defaultCapacityPerReplica: 4500,
     costPerReplica: 75,
@@ -535,6 +742,173 @@ export const EDGE_PROTOCOL_OPTIONS: {
   { id: 'db-rw', label: 'DB Read / Write', defaultText: 'DB Read/Write' },
   { id: 'replication', label: 'Replication', defaultText: 'WAL Replication' },
 ];
+
+export const EDGE_CONDITION_OPTIONS: {
+  id: EdgeCondition;
+  label: string;
+  description: string;
+}[] = [
+  {
+    id: 'always',
+    label: 'Always / No condition',
+    description: 'Receives the normal forwarded share of traffic.',
+  },
+  {
+    id: 'on-pass',
+    label: 'If pass / success',
+    description: 'Receives the successful share controlled by the source node Pass %.',
+  },
+  {
+    id: 'on-fail',
+    label: 'If fail / error',
+    description: 'Receives the failed share controlled by the source node Pass %.',
+  },
+  {
+    id: 'cache-hit',
+    label: 'If cache hit',
+    description: 'Receives the cache-hit share of traffic.',
+  },
+  {
+    id: 'cache-miss',
+    label: 'If cache miss',
+    description: 'Receives the cache-miss share of traffic.',
+  },
+];
+
+export function edgeConditionLabel(condition?: EdgeCondition): string {
+  return (
+    EDGE_CONDITION_OPTIONS.find((option) => option.id === (condition ?? 'always'))?.label ??
+    'Always'
+  );
+}
+
+const NODE_FLOW_FIELD_KINDS: Record<NodeFlowFieldKey, NodeKind[]> = {
+  forwardPercent: [
+    'client',
+    'cdn',
+    'load-balancer',
+    'api-gateway',
+    'rate-limiter',
+    'app-server',
+    'worker',
+    'redis',
+    'message-queue',
+    'pub-sub',
+    'sql-db',
+    'nosql-db',
+    'object-storage',
+    'search-index',
+    'vector-db',
+    'dns',
+    'waf',
+    'auth-service',
+    'websocket-gateway',
+    'stream-processor',
+  ],
+  successPercent: [
+    'client',
+    'cdn',
+    'load-balancer',
+    'api-gateway',
+    'rate-limiter',
+    'app-server',
+    'worker',
+    'redis',
+    'message-queue',
+    'pub-sub',
+    'sql-db',
+    'nosql-db',
+    'object-storage',
+    'search-index',
+    'notification',
+    'monitoring',
+    'dns',
+    'waf',
+    'auth-service',
+    'websocket-gateway',
+    'stream-processor',
+    'vector-db',
+  ],
+  asyncPercent: [
+    'client',
+    'cdn',
+    'load-balancer',
+    'api-gateway',
+    'rate-limiter',
+    'app-server',
+    'worker',
+    'redis',
+    'message-queue',
+    'pub-sub',
+    'stream-processor',
+  ],
+  storagePercent: [
+    'client',
+    'cdn',
+    'load-balancer',
+    'api-gateway',
+    'rate-limiter',
+    'app-server',
+    'worker',
+    'redis',
+    'message-queue',
+    'pub-sub',
+    'stream-processor',
+  ],
+  readPercent: [
+    'redis',
+    'cdn',
+    'sql-db',
+    'nosql-db',
+    'object-storage',
+    'search-index',
+    'vector-db',
+  ],
+  consumePercent: ['message-queue', 'pub-sub', 'worker', 'stream-processor'],
+};
+
+export function nodeSupportsFlowField(kind: NodeKind, field: NodeFlowFieldKey): boolean {
+  return NODE_FLOW_FIELD_KINDS[field].includes(kind);
+}
+
+function clampPercent(value: number | undefined, fallback: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.max(0, Math.min(100, Math.round(value)));
+}
+
+export function resolveNodeFlow(
+  node: Pick<
+    ArchNode,
+    | 'kind'
+    | 'forwardPercent'
+    | 'successPercent'
+    | 'asyncPercent'
+    | 'storagePercent'
+    | 'readPercent'
+    | 'consumePercent'
+  >,
+  hasStorageTargets = false,
+): NodeFlowValues {
+  const defaultRead =
+    node.kind === 'sql-db'
+      ? 85
+      : node.kind === 'nosql-db'
+        ? 80
+        : node.kind === 'cdn'
+          ? 100
+          : node.kind === 'redis' || node.kind === 'search-index' || node.kind === 'vector-db'
+            ? 95
+            : 100;
+
+  return {
+    forwardPercent: clampPercent(node.forwardPercent, 100),
+    successPercent: clampPercent(node.successPercent, node.kind === 'client' ? 100 : 99),
+    asyncPercent: clampPercent(node.asyncPercent, hasStorageTargets ? 35 : 85),
+    storagePercent: clampPercent(node.storagePercent, 100),
+    readPercent: clampPercent(node.readPercent, defaultRead),
+    consumePercent: clampPercent(node.consumePercent, 100),
+  };
+}
 
 export const LOAD_PROFILE_RPS: Record<Exclude<LoadProfile, 'custom'>, number> = {
   normal: 2500,
@@ -1169,12 +1543,183 @@ export const CLOUD_SERVICE_PRESETS: Record<NodeKind, CloudServicePreset[]> = {
       suggestedCapacityPerReplica: 15000,
     },
   ],
+  dns: [
+    {
+      id: 'aws-route53',
+      name: 'Amazon Route 53',
+      shortCode: 'R53',
+      provider: 'AWS',
+      badgeColor: '#d97706',
+      suggestedCostPerReplica: 40,
+      suggestedCapacityPerReplica: 30000,
+    },
+    {
+      id: 'cloudflare-dns',
+      name: 'Cloudflare DNS',
+      shortCode: 'CFDNS',
+      provider: 'CF',
+      badgeColor: '#ea580c',
+      suggestedCostPerReplica: 35,
+      suggestedCapacityPerReplica: 40000,
+    },
+    {
+      id: 'azure-dns',
+      name: 'Azure DNS + Traffic Manager',
+      shortCode: 'AZDNS',
+      provider: 'AZURE',
+      badgeColor: '#0078d4',
+      suggestedCostPerReplica: 40,
+      suggestedCapacityPerReplica: 30000,
+    },
+  ],
+  waf: [
+    {
+      id: 'aws-waf',
+      name: 'AWS WAF + Shield',
+      shortCode: 'WAF',
+      provider: 'AWS',
+      badgeColor: '#d97706',
+      suggestedCostPerReplica: 75,
+      suggestedCapacityPerReplica: 20000,
+    },
+    {
+      id: 'cloudflare-waf',
+      name: 'Cloudflare WAF',
+      shortCode: 'CFWAF',
+      provider: 'CF',
+      badgeColor: '#ea580c',
+      suggestedCostPerReplica: 70,
+      suggestedCapacityPerReplica: 25000,
+    },
+    {
+      id: 'gcp-cloud-armor',
+      name: 'Google Cloud Armor',
+      shortCode: 'ARMOR',
+      provider: 'GCP',
+      badgeColor: '#1a73e8',
+      suggestedCostPerReplica: 75,
+      suggestedCapacityPerReplica: 20000,
+    },
+  ],
+  'auth-service': [
+    {
+      id: 'auth0',
+      name: 'Auth0 / Okta',
+      shortCode: 'A0',
+      provider: 'OSS',
+      badgeColor: '#7c3aed',
+      suggestedCostPerReplica: 95,
+      suggestedCapacityPerReplica: 6000,
+    },
+    {
+      id: 'aws-cognito',
+      name: 'Amazon Cognito',
+      shortCode: 'COG',
+      provider: 'AWS',
+      badgeColor: '#d97706',
+      suggestedCostPerReplica: 85,
+      suggestedCapacityPerReplica: 7000,
+    },
+    {
+      id: 'azure-entra',
+      name: 'Microsoft Entra ID',
+      shortCode: 'ENTRA',
+      provider: 'AZURE',
+      badgeColor: '#0078d4',
+      suggestedCostPerReplica: 95,
+      suggestedCapacityPerReplica: 6000,
+    },
+  ],
+  'websocket-gateway': [
+    {
+      id: 'aws-api-gateway-websockets',
+      name: 'AWS API Gateway WebSockets',
+      shortCode: 'WS',
+      provider: 'AWS',
+      badgeColor: '#d97706',
+      suggestedCostPerReplica: 120,
+      suggestedCapacityPerReplica: 9000,
+    },
+    {
+      id: 'ably',
+      name: 'Ably Realtime',
+      shortCode: 'ABLY',
+      provider: 'OSS',
+      badgeColor: '#0891b2',
+      suggestedCostPerReplica: 130,
+      suggestedCapacityPerReplica: 10000,
+    },
+    {
+      id: 'azure-web-pubsub',
+      name: 'Azure Web PubSub',
+      shortCode: 'AZWS',
+      provider: 'AZURE',
+      badgeColor: '#0078d4',
+      suggestedCostPerReplica: 115,
+      suggestedCapacityPerReplica: 9000,
+    },
+  ],
+  'stream-processor': [
+    {
+      id: 'kafka-streams',
+      name: 'Kafka Streams',
+      shortCode: 'KSTR',
+      provider: 'OSS',
+      badgeColor: '#c2410c',
+      suggestedCostPerReplica: 150,
+      suggestedCapacityPerReplica: 8000,
+    },
+    {
+      id: 'apache-flink',
+      name: 'Apache Flink',
+      shortCode: 'FLINK',
+      provider: 'OSS',
+      badgeColor: '#c2410c',
+      suggestedCostPerReplica: 165,
+      suggestedCapacityPerReplica: 9000,
+    },
+    {
+      id: 'aws-kinesis-analytics',
+      name: 'Amazon Managed Flink',
+      shortCode: 'KDA',
+      provider: 'AWS',
+      badgeColor: '#d97706',
+      suggestedCostPerReplica: 160,
+      suggestedCapacityPerReplica: 8000,
+    },
+  ],
+  'vector-db': [
+    {
+      id: 'pinecone',
+      name: 'Pinecone',
+      shortCode: 'PINE',
+      provider: 'OSS',
+      badgeColor: '#4f46e5',
+      suggestedCostPerReplica: 260,
+      suggestedCapacityPerReplica: 2500,
+    },
+    {
+      id: 'pgvector',
+      name: 'Postgres + pgvector',
+      shortCode: 'PGV',
+      provider: 'AWS',
+      badgeColor: '#0284c7',
+      suggestedCostPerReplica: 220,
+      suggestedCapacityPerReplica: 3000,
+    },
+    {
+      id: 'weaviate',
+      name: 'Weaviate',
+      shortCode: 'WEAV',
+      provider: 'OSS',
+      badgeColor: '#4f46e5',
+      suggestedCostPerReplica: 240,
+      suggestedCapacityPerReplica: 2800,
+    },
+  ],
 };
 
-export function resolveCloudServicePreset(
-  kind: NodeKind,
-  serviceId?: string,
-): CloudServicePreset {
+export function resolveCloudServicePreset(kind: NodeKind, serviceId?: string): CloudServicePreset {
   const list = CLOUD_SERVICE_PRESETS[kind] ?? [];
   return (
     list.find((item) => item.id === serviceId) ??

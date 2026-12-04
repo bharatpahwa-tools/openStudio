@@ -117,6 +117,24 @@ import { NodeKind } from '../../models/architecture.models';
           <circle cx="10.8" cy="10.8" r="5.5" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.8" />
           <path d="m15 15 4.2 4.2" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" />
         }
+        @case ('vector') {
+          <circle cx="6.4" cy="7.2" r="2.6" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.7" />
+          <circle cx="17.6" cy="9.4" r="2.6" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.7" />
+          <circle cx="9.2" cy="17.4" r="2.2" stroke="currentColor" stroke-width="1.7" />
+          <path d="m8.6 8.8 6.5 1.2M7.4 9.3l1.2 5.9M16.2 11.4l-5.2 4.5" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" />
+        }
+        @case ('auth') {
+          <circle cx="8.2" cy="12" r="3.4" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.75" />
+          <path d="M11.6 12h8.2M16.4 12v2.8M19 12v2.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+        }
+        @case ('socket') {
+          <path d="M4.8 9.6a10.2 10.2 0 0 1 14.4 0M7.6 12.6a6.2 6.2 0 0 1 8.8 0M10.4 15.6a2.4 2.4 0 0 1 3.2 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+          <circle cx="12" cy="18.8" r="1.25" fill="currentColor" />
+        }
+        @case ('stream') {
+          <path d="M3.8 7.2h5.4l2.3 4.8h8.7M3.8 16.8h5.4l2.3-4.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="m17.6 9.5 2.6 2.5-2.6 2.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+        }
         @case ('bell') {
           <path
             d="M17.8 15.3H6.2l1.3-1.9V10a4.5 4.5 0 1 1 9 0v3.4l1.3 1.9Z"
@@ -193,8 +211,14 @@ export class ServiceIconComponent {
     if (this.kind() === 'message-queue') return 'queue';
     if (this.kind() === 'pub-sub') return 'pubsub';
     if (this.kind() === 'search-index') return 'search';
+    if (this.kind() === 'vector-db') return 'vector';
     if (this.kind() === 'notification') return 'bell';
     if (this.kind() === 'monitoring') return 'pulse';
+    if (this.kind() === 'dns') return 'globe';
+    if (this.kind() === 'waf') return 'shield';
+    if (this.kind() === 'auth-service') return 'auth';
+    if (this.kind() === 'websocket-gateway') return 'socket';
+    if (this.kind() === 'stream-processor') return 'stream';
     if (this.kind() === 'client') return 'client';
     return 'compute';
   });

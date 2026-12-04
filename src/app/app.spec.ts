@@ -29,6 +29,24 @@ describe('App', () => {
     expect(compiled.querySelector('app-design-canvas')).toBeTruthy();
   });
 
+  it('renders multi-session tabs and creates a new independent workspace', async () => {
+    const fixture = TestBed.createComponent(App);
+    const store = TestBed.inject(StudioStore);
+    store.launchSimulator();
+    await fixture.whenStable();
+    const compiled = fixture.nativeElement as HTMLElement;
+
+    expect(compiled.querySelector('app-session-tabs')).toBeTruthy();
+    expect(compiled.querySelectorAll('.session-tab').length).toBe(store.sessionCount());
+
+    const newBtn = compiled.querySelector('.session-new') as HTMLButtonElement;
+    newBtn.click();
+    fixture.detectChanges();
+
+    expect(store.sessionCount()).toBe(2);
+    expect(compiled.querySelectorAll('.session-tab').length).toBe(2);
+  });
+
   it('renders nodes with 4 port dots each and no Connect or AI controls', async () => {
     const fixture = TestBed.createComponent(App);
     const store = TestBed.inject(StudioStore);
@@ -146,7 +164,9 @@ describe('App', () => {
     fixture.detectChanges();
 
     const compiled = fixture.nativeElement as HTMLElement;
-    expect(compiled.querySelector('.export-dialog')?.textContent).toContain('Export & Brand Report');
+    expect(compiled.querySelector('.export-dialog')?.textContent).toContain(
+      'Export & Brand Report',
+    );
     expect(compiled.querySelector('#export-watermark-input')).toBeTruthy();
     expect(compiled.querySelector('#export-include-cost')).toBeTruthy();
     expect(compiled.querySelector('#export-adr-input')).toBeTruthy();
@@ -166,6 +186,54 @@ describe('App', () => {
     expect(compiled.querySelector('.edge-splice-btn')).toBeTruthy();
     expect(compiled.querySelector('button[aria-label="Undo (Cmd/Ctrl+Z)"]')).toBeTruthy();
     expect(compiled.querySelector('button[aria-label="Redo (Cmd/Ctrl+Shift+Z)"]')).toBeTruthy();
+  });
+
+  it('docks the request journey panel inside the workspace instead of over the canvas', async () => {
+    const fixture = TestBed.createComponent(App);
+    const store = TestBed.inject(StudioStore);
+    store.launchSimulator();
+    await fixture.whenStable();
+
+    store.startRequestTrace();
+    fixture.detectChanges();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    const tracePanel = compiled.querySelector('app-request-trace-panel');
+    expect(tracePanel).toBeTruthy();
+    expect(tracePanel?.closest('.studio-workspace')).toBeTruthy();
+    expect(compiled.querySelector('app-node-inspector')).toBeNull();
+
+    store.stopRequestTrace();
+    fixture.detectChanges();
+    expect(compiled.querySelector('app-request-trace-panel')).toBeNull();
+    expect(compiled.querySelector('app-node-inspector')).toBeTruthy();
+  });
+
+  it('opens the API and data design drawer from the top bar', async () => {
+    const fixture = TestBed.createComponent(App);
+    const store = TestBed.inject(StudioStore);
+    store.launchSimulator();
+    await fixture.whenStable();
+    const compiled = fixture.nativeElement as HTMLElement;
+
+    const designBtn = Array.from(
+      compiled.querySelectorAll<HTMLButtonElement>('.actions-group .pill-btn'),
+    ).find((button) => button.textContent?.includes('API & Data'));
+    expect(designBtn).toBeTruthy();
+
+    designBtn!.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    for (let attempt = 0; attempt < 20 && !compiled.querySelector('.design-dialog'); attempt += 1) {
+      await new Promise((r) => setTimeout(r, 25));
+      fixture.detectChanges();
+    }
+
+    expect(store.backendDesignOpen()).toBe(true);
+    const drawer = compiled.querySelector('.design-dialog');
+    expect(drawer?.textContent).toContain('API & Data Design');
+    expect(drawer?.textContent).toContain('/v1/bookings');
+    expect(drawer?.textContent).toContain('Create booking hold');
   });
 
   it('opens the Infrastructure Cost Calculator dialog', async () => {
@@ -203,15 +271,16 @@ describe('App', () => {
     Object.defineProperty(input, 'files', { value: [svgFile], configurable: true });
     input.dispatchEvent(new Event('change'));
 
-    // Wait for async FileReader
-    await new Promise((r) => setTimeout(r, 50));
+    for (let attempt = 0; attempt < 20 && !store.branding().logoDataUrl; attempt += 1) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
     fixture.detectChanges();
 
     expect(store.branding().logoDataUrl).toContain('data:image/svg+xml');
     expect(compiled.querySelector('.logo-thumb')).toBeTruthy();
   });
 
-  it('toggles the System Design Round simulator panel with FR/NFR checklists and timer', async () => {
+  it('toggles the System Design round timer without embedding requirements', async () => {
     const fixture = TestBed.createComponent(App);
     const store = TestBed.inject(StudioStore);
     store.launchSimulator();
@@ -226,13 +295,42 @@ describe('App', () => {
     fixture.detectChanges();
 
     expect(store.roundModeOpen()).toBe(true);
+    const drawer = compiled.querySelector('app-round-drawer');
+    expect(drawer).toBeTruthy();
+    expect(drawer?.textContent).toContain('Round Timer');
+    expect(drawer?.textContent).toContain('45:00');
+    expect(drawer?.textContent).not.toContain('Functional Requirements');
+  });
+
+  it('opens requirements separately from the round timer', async () => {
+    const fixture = TestBed.createComponent(App);
+    const store = TestBed.inject(StudioStore);
+    store.launchSimulator();
+    await fixture.whenStable();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    const requirementsBtn = Array.from(
+      compiled.querySelectorAll<HTMLButtonElement>('.actions-group .pill-btn'),
+    ).find((button) => button.textContent?.trim() === 'Requirements');
+    expect(requirementsBtn).toBeTruthy();
+
+    requirementsBtn!.click();
+    fixture.detectChanges();
+
+    expect(store.requirementsOpen()).toBe(true);
+    expect(store.roundModeOpen()).toBe(false);
+    const drawer = compiled.querySelector('app-requirements-drawer');
+    expect(drawer).toBeTruthy();
+    expect(drawer?.textContent).toContain('Functional Requirements');
+    expect(drawer?.textContent).toContain('Non-Functional & SLOs');
+    expect(drawer?.textContent).toContain('Readiness');
+
+    const switchToRound = drawer?.querySelector('.switch-btn') as HTMLButtonElement;
+    switchToRound.click();
+    fixture.detectChanges();
+
+    expect(store.roundModeOpen()).toBe(true);
+    expect(store.requirementsOpen()).toBe(false);
     expect(compiled.querySelector('app-round-drawer')).toBeTruthy();
-    expect(compiled.querySelector('app-round-drawer')?.textContent).toContain(
-      'Functional Requirements',
-    );
-    expect(compiled.querySelector('app-round-drawer')?.textContent).toContain(
-      'Non-Functional & SLOs',
-    );
-    expect(compiled.querySelector('app-round-drawer')?.textContent).toContain('45:00');
   });
 });

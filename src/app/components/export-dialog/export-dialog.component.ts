@@ -36,11 +36,7 @@ import { StudioStore } from '../../state/studio.store';
             <span class="eyebrow">Open B2B Report & Media Studio • No Login</span>
             <h1 id="export-dialog-title" class="dialog-title">Export & Brand Report</h1>
           </div>
-          <button
-            type="button"
-            class="close-btn"
-            (click)="store.toggleExportDrawer(false)"
-          >
+          <button type="button" class="close-btn" (click)="store.toggleExportDrawer(false)">
             Close
           </button>
         </div>
@@ -63,11 +59,7 @@ import { StudioStore } from '../../state/studio.store';
               </div>
 
               <div class="logo-actions">
-                <button
-                  type="button"
-                  class="upload-pill"
-                  (click)="openLogoPicker()"
-                >
+                <button type="button" class="upload-pill" (click)="openLogoPicker()">
                   {{ store.branding().logoDataUrl ? 'Change Logo' : 'Upload Company Logo' }}
                 </button>
                 <input
@@ -79,9 +71,7 @@ import { StudioStore } from '../../state/studio.store';
                   (change)="onLogoSelected($event)"
                 />
                 @if (store.branding().logoDataUrl) {
-                  <button type="button" class="text-btn" (click)="removeLogo()">
-                    Remove
-                  </button>
+                  <button type="button" class="text-btn" (click)="removeLogo()">Remove</button>
                 }
                 <span class="logo-hint">PNG, SVG, JPG or drag &amp; drop</span>
               </div>
@@ -696,8 +686,7 @@ export class ExportDialogComponent implements OnDestroy {
       return;
     }
 
-    const isSvg =
-      file.type === 'image/svg+xml' || file.name.toLowerCase().endsWith('.svg');
+    const isSvg = file.type === 'image/svg+xml' || file.name.toLowerCase().endsWith('.svg');
     const isImage = file.type.startsWith('image/') || isSvg;
     if (!isImage) {
       this.errorMsg.set('Unsupported file type. Upload PNG, SVG, JPG, or WebP.');
@@ -775,12 +764,12 @@ export class ExportDialogComponent implements OnDestroy {
         this.store.capacityEstimates(),
         this.store.costBreakdown(),
         this.store.roundChecklist(),
+        this.store.apiEndpoints(),
+        this.store.dataEntities(),
       );
       printBrandedPdfReport(reportHtml);
     } catch (err) {
-      this.errorMsg.set(
-        err instanceof Error ? err.message : 'Unable to open PDF report dialog.',
-      );
+      this.errorMsg.set(err instanceof Error ? err.message : 'Unable to open PDF report dialog.');
     }
   }
 
@@ -805,6 +794,8 @@ export class ExportDialogComponent implements OnDestroy {
       this.store.capacityEstimates(),
       this.store.costBreakdown(),
       this.store.roundChecklist(),
+      this.store.apiEndpoints(),
+      this.store.dataEntities(),
     );
     this.triggerDownload(
       new Blob([html], { type: 'text/html;charset=utf-8' }),

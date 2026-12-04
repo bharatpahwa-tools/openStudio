@@ -1,35 +1,103 @@
-import { Injectable, computed, effect, signal } from '@angular/core';
+import { Injectable, computed, effect, signal, untracked } from '@angular/core';
 import {
+  ApiAuth,
+  ApiEndpoint,
+  ApiMethod,
   ArchEdge,
   ArchNode,
   ArchitectureSnapshot,
   CLOUD_SERVICE_PRESETS,
   CapacityInputs,
   CloudServicePreset,
+  DataEntity,
   EDGE_PROTOCOL_OPTIONS,
+  EdgeCondition,
   EdgeProtocol,
+  EntityField,
+  EntityRelation,
+  EntityRelationKind,
+  edgeConditionLabel,
   InfraCostConfig,
   LOAD_PROFILE_RPS,
   LoadProfile,
   MockEvaluationResult,
+  NodeFlowFieldKey,
+  NodeFlowValues,
   NodeKind,
   PALETTE_CATALOG,
   PaletteItem,
+  PersistedStudioSessions,
   PortSide,
   ProjectBranding,
+  RequestTraceResult,
   RoundChecklistItem,
   RoundRequirementType,
   SampleScenarioId,
   SavedProjectFile,
+  StudioSession,
+  StudioSessionWorkspace,
   resolveCloudServicePreset,
+  resolveNodeFlow as resolveNodeFlowDefaults,
 } from '../models/architecture.models';
 import {
   calculateCapacityEstimates,
   calculateInfraCostBreakdown,
   simulateSystemTelemetry,
+  traceSingleRequest,
 } from './simulation.engine';
 
 const STORAGE_KEY = 'sysdesign_open_studio_v1';
+const SESSIONS_STORAGE_KEY = 'sysdesign_open_studio_v2';
+
+function cloneApiEndpoint(endpoint: ApiEndpoint): ApiEndpoint {
+  return { ...endpoint };
+}
+
+function cloneDataEntity(entity: DataEntity): DataEntity {
+  return {
+    ...entity,
+    fields: entity.fields.map((field) => ({ ...field })),
+    relations: entity.relations.map((relation) => ({ ...relation })),
+  };
+}
+
+function seedApi(
+  id: string,
+  method: ApiMethod,
+  path: string,
+  name: string,
+  serviceId: string | null,
+  auth: ApiAuth,
+  summary: string,
+  request: string,
+  response: string,
+  errors: string,
+): ApiEndpoint {
+  return { id, method, path, name, serviceId, auth, summary, request, response, errors };
+}
+
+function seedField(
+  id: string,
+  name: string,
+  type: string,
+  isPrimaryKey = false,
+  isNullable = false,
+): EntityField {
+  return { id, name, type, isPrimaryKey, isNullable };
+}
+
+function seedRelation(
+  id: string,
+  targetEntityId: string,
+  kind: EntityRelationKind,
+  label: string,
+): EntityRelation {
+  return { id, targetEntityId, kind, label };
+}
+
+function isLegacyDefaultRequirement(item: RoundChecklistItem): boolean {
+  return /^req-[1-6]$/.test(item.id);
+}
 
 @Injectable({ providedIn: 'root' })
 export class StudioStore {
@@ -40,19 +108,15 @@ export class StudioStore {
   readonly nodes = signal<ArchNode[]>(this.buildScenarioNodes('ticket-booking'));
   readonly edges = signal<ArchEdge[]>(this.buildScenarioEdges('ticket-booking'));
 
-  readonly branding = signal<ProjectBranding>({
-    projectTitle: 'High-Concurrency Ticket Booking Architecture',
-    companyName: 'openStudio Enterprise Systems',
-    author: 'Bharat Pahwa',
-    clientName: '',
-    slaTarget: '99.99% Availability · < 100ms P95',
-    summary:
-      'Distributed booking architecture using L7 load balancing, stateless compute pods, short-TTL Redis seat locks, async event buffering, and ACID SQL persistence.',
-    adrNotes: '',
-    watermarkText: 'CONFIDENTIAL',
-    includeCostingInReport: true,
-    logoDataUrl: null,
-  });
+  // Multi-session workspace support
+  readonly sessions = signal<StudioSession[]>([]);
+  readonly activeSessionId = signal<string>('');
+  readonly activeSession = computed(
+    () => this.sessions().find((s) => s.id === this.activeSessionId()) ?? null,
+  );
+  readonly sessionCount = computed(() => this.sessions().length);
+
+  readonly branding = signal<ProjectBranding>(this.buildDefaultBranding());
 
   private readonly pastHistory = signal<{ nodes: ArchNode[]; edges: ArchEdge[] }[]>([]);
   private readonly futureHistory = signal<{ nodes: ArchNode[]; edges: ArchEdge[] }[]>([]);
@@ -67,6 +131,17 @@ export class StudioStore {
   readonly customRps = signal<number>(7500);
   readonly isSimulationRunning = signal<boolean>(true);
 
+  // Single request trace state
+  readonly requestTrace = signal<RequestTraceResult | null>(null);
+  readonly requestTraceOpen = signal<boolean>(false);
+  readonly requestTraceStep = signal<number>(0);
+  readonly requestTracePlaying = signal<boolean>(false);
+  readonly requestTraceOverrides = signal<Record<string, string>>({});
+  readonly requestTraceHasOverrides = computed(
+    () => Object.keys(this.requestTraceOverrides()).length > 0,
+  );
+  private requestTraceTimerHandle: ReturnType<typeof setInterval> | null = null;
+
   // Capacity calculator drawer state
   readonly capacityDrawerOpen = signal<boolean>(false);
   readonly capacityInputs = signal<CapacityInputs>({
@@ -78,6 +153,12 @@ export class StudioStore {
   });
 
   // Snapshots & UI state
+  readonly apiEndpoints = signal<ApiEndpoint[]>(this.buildScenarioApiEndpoints('ticket-booking'));
+  readonly dataEntities = signal<DataEntity[]>(this.buildScenarioDataEntities('ticket-booking'));
+  readonly apiEndpointCount = computed(() => this.apiEndpoints().length);
+  readonly dataEntityCount = computed(() => this.dataEntities().length);
+  readonly backendDesignOpen = signal<boolean>(false);
+
   readonly snapshots = signal<ArchitectureSnapshot[]>([]);
   readonly snapshotsOpen = signal<boolean>(false);
   readonly exportDrawerOpen = signal<boolean>(false);
@@ -100,13 +181,12 @@ export class StudioStore {
 
   // Toggleable System Design Round Simulator state (Zero AI)
   readonly roundModeOpen = signal<boolean>(false);
+  readonly requirementsOpen = signal<boolean>(false);
   readonly roundDurationMinutes = signal<30 | 45 | 60>(45);
   readonly roundRemainingSeconds = signal<number>(45 * 60);
   readonly roundTimerRunning = signal<boolean>(false);
   readonly roundActivePhase = signal<number>(0);
-  readonly roundChecklist = signal<RoundChecklistItem[]>(
-    this.buildScenarioChecklist('ticket-booking'),
-  );
+  readonly roundChecklist = signal<RoundChecklistItem[]>([]);
   private roundTimerHandle: ReturnType<typeof setInterval> | null = null;
 
   readonly roundFormattedTime = computed(() => {
@@ -144,9 +224,7 @@ export class StudioStore {
     simulateSystemTelemetry(this.nodes(), this.edges(), this.targetRps()),
   );
 
-  readonly capacityEstimates = computed(() =>
-    calculateCapacityEstimates(this.capacityInputs()),
-  );
+  readonly capacityEstimates = computed(() => calculateCapacityEstimates(this.capacityInputs()));
 
   readonly costBreakdown = computed(() =>
     calculateInfraCostBreakdown(this.nodes(), this.costConfig(), this.targetRps()),
@@ -172,34 +250,457 @@ export class StudioStore {
     return id ? (this.telemetry().edgeMetrics[id] ?? null) : null;
   });
 
+  readonly requestTraceCurrentHop = computed(() => {
+    const trace = this.requestTrace();
+    if (!trace) return null;
+    return trace.hops[this.requestTraceStep()] ?? null;
+  });
+
+  readonly requestTraceBranchOptions = computed(() => {
+    const hop = this.requestTraceCurrentHop();
+    if (!hop) return [];
+    const nodeMap = new Map(this.nodes().map((node) => [node.id, node]));
+    const overrides = this.requestTraceOverrides();
+    return this.edges()
+      .filter((edge) => edge.sourceId === hop.nodeId && nodeMap.has(edge.targetId))
+      .map((edge) => {
+        const target = nodeMap.get(edge.targetId)!;
+        const condition =
+          edge.condition && edge.condition !== 'always' ? edgeConditionLabel(edge.condition) : '';
+        return {
+          edgeId: edge.id,
+          label: condition || edge.label || 'Forward',
+          targetLabel: target.label,
+          forced: overrides[hop.nodeId] === edge.id,
+        };
+      });
+  });
+
   readonly totalReplicas = computed(() =>
     this.nodes().reduce((sum, node) => sum + Math.max(1, node.replicas), 0),
   );
 
+  resolveNodeFlow(node: ArchNode): NodeFlowValues {
+    const hasStorageTargets = this.edges().some((edge) => {
+      if (edge.sourceId !== node.id) return false;
+      const targetKind = this.nodes().find((item) => item.id === edge.targetId)?.kind;
+      return (
+        targetKind === 'sql-db' ||
+        targetKind === 'nosql-db' ||
+        targetKind === 'object-storage' ||
+        targetKind === 'search-index' ||
+        targetKind === 'vector-db'
+      );
+    });
+    return resolveNodeFlowDefaults(node, hasStorageTargets);
+  }
+
   constructor() {
-    if (!this.hydrateFromUrlHash()) {
-      this.hydrateFromLocalStorage();
-    }
+    this.bootstrapSessions();
+    this.hydrateFromUrlHash();
 
     effect(() => {
-      const payload: SavedProjectFile = {
-        version: 1,
-        savedAt: new Date().toISOString(),
-        targetRps: this.targetRps(),
-        branding: this.branding(),
-        costConfig: this.costConfig(),
-        roundChecklist: this.roundChecklist(),
-        nodes: this.nodes(),
-        edges: this.edges(),
-      };
-      if (typeof localStorage !== 'undefined') {
-        try {
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
-        } catch {
-          // Ignore quota/private-mode storage errors
-        }
-      }
+      const activeId = this.activeSessionId();
+      const workspace = this.captureWorkspace();
+      if (!activeId) return;
+
+      untracked(() => {
+        this.writeWorkspaceToSession(activeId, workspace);
+        this.persistSessionsToStorage();
+      });
     });
+  }
+
+  createSession(name?: string): StudioSession {
+    this.saveActiveWorkspace();
+    const now = new Date().toISOString();
+    const session: StudioSession = {
+      id: this.generateSessionId(),
+      name: this.uniqueSessionName(name?.trim() || this.nextSessionName()),
+      createdAt: now,
+      updatedAt: now,
+      scenario: this.activeScenario(),
+      loadProfile: 'peak',
+      customRps: LOAD_PROFILE_RPS.peak,
+      branding: {
+        ...this.buildDefaultBranding(),
+        projectTitle: 'Untitled Architecture',
+      },
+      costConfig: { ...this.costConfig() },
+      capacityInputs: { ...this.capacityInputs() },
+      roundChecklist: [],
+      apiEndpoints: [],
+      dataEntities: [],
+      snapshots: [],
+      nodes: [],
+      edges: [],
+      selectedNodeId: null,
+      selectedEdgeId: null,
+    };
+
+    this.sessions.update((list) => [...list, session]);
+    this.applyWorkspace(session);
+    this.activeSessionId.set(session.id);
+    this.persistSessionsToStorage();
+    this.announce(`Created new session “${session.name}”.`);
+    return session;
+  }
+
+  switchSession(sessionId: string): void {
+    if (!sessionId || sessionId === this.activeSessionId()) return;
+    const target = this.sessions().find((s) => s.id === sessionId);
+    if (!target) return;
+
+    this.saveActiveWorkspace();
+    const refreshed = this.sessions().find((s) => s.id === sessionId) ?? target;
+    this.applyWorkspace(refreshed);
+    this.activeSessionId.set(refreshed.id);
+    this.persistSessionsToStorage();
+    this.announce(`Switched to session “${refreshed.name}”.`);
+  }
+
+  duplicateSession(sessionId?: string): StudioSession | null {
+    const sourceId = sessionId ?? this.activeSessionId();
+    this.saveActiveWorkspace();
+    const source = this.sessions().find((s) => s.id === sourceId);
+    if (!source) return null;
+
+    const now = new Date().toISOString();
+    const copy: StudioSession = {
+      ...this.cloneSession(source),
+      id: this.generateSessionId(),
+      name: this.uniqueSessionName(`${source.name} Copy`),
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    this.sessions.update((list) => [...list, copy]);
+    this.applyWorkspace(copy);
+    this.activeSessionId.set(copy.id);
+    this.persistSessionsToStorage();
+    this.announce(`Duplicated session as “${copy.name}”.`);
+    return copy;
+  }
+
+  renameSession(sessionId: string, name: string): void {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    const target = this.sessions().find((s) => s.id === sessionId);
+    if (!target || target.name === trimmed) return;
+
+    const unique = this.uniqueSessionName(trimmed, sessionId);
+    this.sessions.update((list) =>
+      list.map((s) =>
+        s.id === sessionId ? { ...s, name: unique, updatedAt: new Date().toISOString() } : s,
+      ),
+    );
+    this.persistSessionsToStorage();
+    this.announce(`Renamed session to “${unique}”.`);
+  }
+
+  deleteSession(sessionId: string): void {
+    const target = this.sessions().find((s) => s.id === sessionId);
+    if (!target) return;
+
+    const wasActive = sessionId === this.activeSessionId();
+    if (!wasActive) {
+      this.saveActiveWorkspace();
+    }
+
+    const remaining = this.sessions().filter((s) => s.id !== sessionId);
+    if (remaining.length === 0) {
+      const fallback = this.createBlankSession('Session 1');
+      this.sessions.set([fallback]);
+      this.applyWorkspace(fallback);
+      this.activeSessionId.set(fallback.id);
+    } else {
+      this.sessions.set(remaining);
+      if (wasActive) {
+        const next = remaining[0];
+        this.applyWorkspace(next);
+        this.activeSessionId.set(next.id);
+      }
+    }
+
+    this.persistSessionsToStorage();
+    this.announce(`Closed session “${target.name}”.`);
+  }
+
+  private nextSessionName(): string {
+    return `Session ${this.sessions().length + 1}`;
+  }
+
+  private uniqueSessionName(name: string, ignoreId?: string): string {
+    const base = name.trim() || 'Session';
+    const taken = new Set(
+      this.sessions()
+        .filter((s) => s.id !== ignoreId)
+        .map((s) => s.name.toLowerCase()),
+    );
+    if (!taken.has(base.toLowerCase())) return base;
+    let counter = 2;
+    while (taken.has(`${base} ${counter}`.toLowerCase())) counter += 1;
+    return `${base} ${counter}`;
+  }
+
+  private generateSessionId(): string {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return `session-${crypto.randomUUID()}`;
+    }
+    return `session-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  }
+
+  private buildDefaultBranding(): ProjectBranding {
+    return {
+      projectTitle: 'High-Concurrency Ticket Booking Architecture',
+      companyName: 'openStudio Enterprise Systems',
+      author: 'Bharat Pahwa',
+      clientName: '',
+      slaTarget: '99.99% Availability · < 100ms P95',
+      summary:
+        'Distributed booking architecture using L7 load balancing, stateless compute pods, short-TTL Redis seat locks, async event buffering, and ACID SQL persistence.',
+      adrNotes: '',
+      watermarkText: 'CONFIDENTIAL',
+      includeCostingInReport: true,
+      logoDataUrl: null,
+    };
+  }
+
+  private createBlankSession(name: string): StudioSession {
+    const now = new Date().toISOString();
+    return {
+      id: this.generateSessionId(),
+      name,
+      createdAt: now,
+      updatedAt: now,
+      scenario: this.activeScenario(),
+      loadProfile: 'peak',
+      customRps: LOAD_PROFILE_RPS.peak,
+      branding: { ...this.buildDefaultBranding(), projectTitle: 'Untitled Architecture' },
+      costConfig: { ...this.costConfig() },
+      capacityInputs: { ...this.capacityInputs() },
+      roundChecklist: [],
+      apiEndpoints: [],
+      dataEntities: [],
+      snapshots: [],
+      nodes: [],
+      edges: [],
+      selectedNodeId: null,
+      selectedEdgeId: null,
+    };
+  }
+
+  private cloneSession(session: StudioSession): StudioSession {
+    return {
+      ...session,
+      branding: { ...session.branding },
+      costConfig: { ...session.costConfig },
+      capacityInputs: { ...session.capacityInputs },
+      roundChecklist: session.roundChecklist.map((item) => ({ ...item })),
+      apiEndpoints: (session.apiEndpoints ?? []).map(cloneApiEndpoint),
+      dataEntities: (session.dataEntities ?? []).map(cloneDataEntity),
+      snapshots: session.snapshots.map((snap) => ({
+        ...snap,
+        nodes: snap.nodes.map((n) => ({ ...n })),
+        edges: snap.edges.map((e) => ({ ...e })),
+      })),
+      nodes: session.nodes.map((n) => ({ ...n })),
+      edges: session.edges.map((e) => ({ ...e })),
+    };
+  }
+
+  private captureWorkspace(): StudioSessionWorkspace {
+    return {
+      scenario: this.activeScenario(),
+      loadProfile: this.loadProfile(),
+      customRps: this.customRps(),
+      branding: { ...this.branding() },
+      costConfig: { ...this.costConfig() },
+      capacityInputs: { ...this.capacityInputs() },
+      roundChecklist: this.roundChecklist().map((item) => ({ ...item })),
+      apiEndpoints: this.apiEndpoints().map(cloneApiEndpoint),
+      dataEntities: this.dataEntities().map(cloneDataEntity),
+      snapshots: this.snapshots().map((snap) => ({
+        ...snap,
+        nodes: snap.nodes.map((n) => ({ ...n })),
+        edges: snap.edges.map((e) => ({ ...e })),
+      })),
+      nodes: this.nodes().map((n) => ({ ...n })),
+      edges: this.edges().map((e) => ({ ...e })),
+      selectedNodeId: this.selectedNodeId(),
+      selectedEdgeId: this.selectedEdgeId(),
+    };
+  }
+
+  private applyWorkspace(workspace: StudioSessionWorkspace): void {
+    this.stopRequestTrace();
+    this.activeScenario.set(workspace.scenario);
+    this.loadProfile.set(workspace.loadProfile);
+    this.customRps.set(workspace.customRps);
+    this.branding.set({ ...workspace.branding });
+    this.costConfig.set({ ...workspace.costConfig });
+    this.capacityInputs.set({ ...workspace.capacityInputs });
+    this.roundChecklist.set(workspace.roundChecklist.map((item) => ({ ...item })));
+    this.apiEndpoints.set((workspace.apiEndpoints ?? []).map(cloneApiEndpoint));
+    this.dataEntities.set((workspace.dataEntities ?? []).map(cloneDataEntity));
+    this.snapshots.set(
+      workspace.snapshots.map((snap) => ({
+        ...snap,
+        nodes: snap.nodes.map((n) => ({ ...n })),
+        edges: snap.edges.map((e) => ({ ...e })),
+      })),
+    );
+    this.nodes.set(workspace.nodes.map((n) => ({ ...n })));
+    this.edges.set(workspace.edges.map((e) => ({ ...e })));
+    this.selectedNodeId.set(workspace.selectedNodeId);
+    this.selectedEdgeId.set(workspace.selectedEdgeId);
+    this.pastHistory.set([]);
+    this.futureHistory.set([]);
+  }
+
+  private saveActiveWorkspace(): void {
+    const activeId = this.activeSessionId();
+    if (!activeId) return;
+    this.writeWorkspaceToSession(activeId, this.captureWorkspace());
+    this.persistSessionsToStorage();
+  }
+
+  private writeWorkspaceToSession(sessionId: string, workspace: StudioSessionWorkspace): void {
+    this.sessions.update((list) =>
+      list.map((session) =>
+        session.id === sessionId
+          ? { ...session, ...workspace, updatedAt: new Date().toISOString() }
+          : session,
+      ),
+    );
+  }
+
+  private bootstrapSessions(): void {
+    if (this.hydrateSessionsFromStorage()) return;
+
+    const migrated = this.buildSessionFromLegacyStorage();
+    const initial =
+      migrated ??
+      ({
+        ...this.createBlankSession('Session 1'),
+        scenario: 'ticket-booking',
+        loadProfile: 'peak',
+        customRps: LOAD_PROFILE_RPS.peak,
+        branding: this.buildDefaultBranding(),
+        nodes: this.buildScenarioNodes('ticket-booking'),
+        edges: this.buildScenarioEdges('ticket-booking'),
+        roundChecklist: [],
+        apiEndpoints: this.buildScenarioApiEndpoints('ticket-booking'),
+        dataEntities: this.buildScenarioDataEntities('ticket-booking'),
+        selectedNodeId: 'tb-app',
+      } satisfies StudioSession);
+
+    this.sessions.set([initial]);
+    this.applyWorkspace(initial);
+    this.activeSessionId.set(initial.id);
+    this.persistSessionsToStorage();
+  }
+
+  private hydrateSessionsFromStorage(): boolean {
+    if (typeof localStorage === 'undefined') return false;
+    try {
+      const raw = localStorage.getItem(SESSIONS_STORAGE_KEY);
+      if (!raw) return false;
+      const parsed = JSON.parse(raw) as Partial<PersistedStudioSessions>;
+      if (!Array.isArray(parsed.sessions) || parsed.sessions.length === 0) return false;
+
+      const sessions = parsed.sessions.map((session) => this.normalizeSession(session));
+      const active = sessions.find((s) => s.id === parsed.activeSessionId) ?? sessions[0];
+
+      this.sessions.set(sessions);
+      this.applyWorkspace(active);
+      this.activeSessionId.set(active.id);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private buildSessionFromLegacyStorage(): StudioSession | null {
+    if (typeof localStorage === 'undefined') return null;
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as Partial<SavedProjectFile>;
+      if (!Array.isArray(parsed.nodes) || !Array.isArray(parsed.edges)) return null;
+
+      const now = new Date().toISOString();
+      const branding = parsed.branding
+        ? { ...this.buildDefaultBranding(), ...parsed.branding }
+        : this.buildDefaultBranding();
+      return {
+        id: this.generateSessionId(),
+        name: branding.projectTitle?.trim() || 'Imported Session',
+        createdAt: parsed.savedAt || now,
+        updatedAt: now,
+        scenario: 'ticket-booking',
+        loadProfile: 'custom',
+        customRps:
+          typeof parsed.targetRps === 'number' && parsed.targetRps > 0
+            ? parsed.targetRps
+            : LOAD_PROFILE_RPS.peak,
+        branding,
+        costConfig: parsed.costConfig
+          ? { ...this.costConfig(), ...parsed.costConfig }
+          : { ...this.costConfig() },
+        capacityInputs: { ...this.capacityInputs() },
+        roundChecklist: Array.isArray(parsed.roundChecklist)
+          ? parsed.roundChecklist.filter((item) => !isLegacyDefaultRequirement(item))
+          : [],
+        apiEndpoints: Array.isArray(parsed.apiEndpoints) ? parsed.apiEndpoints : [],
+        dataEntities: Array.isArray(parsed.dataEntities) ? parsed.dataEntities : [],
+        snapshots: [],
+        nodes: parsed.nodes,
+        edges: parsed.edges,
+        selectedNodeId: parsed.nodes[0]?.id ?? null,
+        selectedEdgeId: null,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  private normalizeSession(session: StudioSession): StudioSession {
+    const now = new Date().toISOString();
+    return {
+      ...this.createBlankSession(session.name || 'Session'),
+      ...session,
+      branding: { ...this.buildDefaultBranding(), ...(session.branding ?? {}) },
+      costConfig: { ...this.costConfig(), ...(session.costConfig ?? {}) },
+      capacityInputs: { ...this.capacityInputs(), ...(session.capacityInputs ?? {}) },
+      roundChecklist: Array.isArray(session.roundChecklist)
+        ? session.roundChecklist.filter((item) => !isLegacyDefaultRequirement(item))
+        : [],
+      apiEndpoints: Array.isArray(session.apiEndpoints) ? session.apiEndpoints : [],
+      dataEntities: Array.isArray(session.dataEntities) ? session.dataEntities : [],
+      snapshots: Array.isArray(session.snapshots) ? session.snapshots : [],
+      nodes: Array.isArray(session.nodes) ? session.nodes : [],
+      edges: Array.isArray(session.edges) ? session.edges : [],
+      createdAt: session.createdAt || now,
+      updatedAt: session.updatedAt || now,
+      selectedNodeId: session.selectedNodeId ?? null,
+      selectedEdgeId: session.selectedEdgeId ?? null,
+    };
+  }
+
+  private persistSessionsToStorage(): void {
+    if (typeof localStorage === 'undefined') return;
+    try {
+      const payload: PersistedStudioSessions = {
+        version: 2,
+        activeSessionId: this.activeSessionId(),
+        sessions: this.sessions(),
+      };
+      localStorage.setItem(SESSIONS_STORAGE_KEY, JSON.stringify(payload));
+      localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // Ignore quota/private-mode storage errors
+    }
   }
 
   updateBranding(patch: Partial<ProjectBranding>): void {
@@ -214,6 +715,8 @@ export class StudioStore {
       branding: this.branding(),
       costConfig: this.costConfig(),
       roundChecklist: this.roundChecklist(),
+      apiEndpoints: this.apiEndpoints(),
+      dataEntities: this.dataEntities(),
       nodes: this.nodes(),
       edges: this.edges(),
     };
@@ -226,6 +729,7 @@ export class StudioStore {
       if (!Array.isArray(parsed.nodes) || !Array.isArray(parsed.edges)) {
         return false;
       }
+      this.stopRequestTrace();
       this.nodes.set(parsed.nodes);
       this.edges.set(parsed.edges);
       if (typeof parsed.targetRps === 'number' && parsed.targetRps > 0) {
@@ -237,11 +741,16 @@ export class StudioStore {
       if (parsed.costConfig) {
         this.costConfig.update((curr) => ({ ...curr, ...parsed.costConfig }));
       }
-      if (Array.isArray(parsed.roundChecklist) && parsed.roundChecklist.length > 0) {
-        this.roundChecklist.set(parsed.roundChecklist);
-      }
+      this.roundChecklist.set(
+        Array.isArray(parsed.roundChecklist)
+          ? parsed.roundChecklist.filter((item) => !isLegacyDefaultRequirement(item))
+          : [],
+      );
+      this.apiEndpoints.set(Array.isArray(parsed.apiEndpoints) ? parsed.apiEndpoints : []);
+      this.dataEntities.set(Array.isArray(parsed.dataEntities) ? parsed.dataEntities : []);
       this.selectedNodeId.set(parsed.nodes[0]?.id ?? null);
       this.selectedEdgeId.set(null);
+      this.saveActiveWorkspace();
       this.announce('Loaded architecture project from JSON file.');
       return true;
     } catch {
@@ -265,6 +774,8 @@ export class StudioStore {
       branding: brandingCopy,
       costConfig: this.costConfig(),
       roundChecklist: this.roundChecklist(),
+      apiEndpoints: this.apiEndpoints(),
+      dataEntities: this.dataEntities(),
       nodes: this.nodes(),
       edges: this.edges(),
     };
@@ -316,6 +827,7 @@ export class StudioStore {
   undo(): void {
     const past = this.pastHistory();
     if (past.length === 0) return;
+    this.stopRequestTrace();
     const prev = past[past.length - 1];
     const current = {
       nodes: this.nodes().map((n) => ({ ...n })),
@@ -332,6 +844,7 @@ export class StudioStore {
   redo(): void {
     const future = this.futureHistory();
     if (future.length === 0) return;
+    this.stopRequestTrace();
     const next = future[future.length - 1];
     const current = {
       nodes: this.nodes().map((n) => ({ ...n })),
@@ -343,34 +856,6 @@ export class StudioStore {
     this.edges.set(next.edges);
     this.clearSelection();
     this.announce('Redid canvas change.');
-  }
-
-  private hydrateFromLocalStorage(): void {
-    if (typeof localStorage === 'undefined') return;
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return;
-      const parsed = JSON.parse(raw) as Partial<SavedProjectFile>;
-      if (Array.isArray(parsed.nodes) && Array.isArray(parsed.edges)) {
-        this.nodes.set(parsed.nodes);
-        this.edges.set(parsed.edges);
-        this.selectedNodeId.set(parsed.nodes[0]?.id ?? null);
-      }
-      if (typeof parsed.targetRps === 'number' && parsed.targetRps > 0) {
-        this.customRps.set(parsed.targetRps);
-      }
-      if (parsed.branding) {
-        this.branding.update((curr) => ({ ...curr, ...parsed.branding }));
-      }
-      if (parsed.costConfig) {
-        this.costConfig.update((curr) => ({ ...curr, ...parsed.costConfig }));
-      }
-      if (Array.isArray(parsed.roundChecklist) && parsed.roundChecklist.length > 0) {
-        this.roundChecklist.set(parsed.roundChecklist);
-      }
-    } catch {
-      // Ignore malformed stored state
-    }
   }
 
   toggleTheme(): void {
@@ -401,10 +886,16 @@ export class StudioStore {
   toggleRoundMode(open?: boolean): void {
     const next = open !== undefined ? open : !this.roundModeOpen();
     this.roundModeOpen.set(next);
+    if (next) this.requirementsOpen.set(false);
+    this.announce(next ? 'Opened System Design Round timer.' : 'Closed System Design Round panel.');
+  }
+
+  toggleRequirements(open?: boolean): void {
+    const next = open !== undefined ? open : !this.requirementsOpen();
+    this.requirementsOpen.set(next);
+    if (next) this.roundModeOpen.set(false);
     this.announce(
-      next
-        ? 'Opened System Design Round simulator with timer and FR/NFR checklist.'
-        : 'Closed System Design Round panel.',
+      next ? 'Opened requirements and SLO checklist.' : 'Closed requirements checklist.',
     );
   }
 
@@ -481,9 +972,10 @@ export class StudioStore {
     this.roundChecklist.update((list) => list.filter((i) => i.id !== id));
   }
 
-  resetRoundChecklistForScenario(): void {
-    this.roundChecklist.set(this.buildScenarioChecklist(this.activeScenario()));
+  clearRoundChecklist(): void {
+    this.roundChecklist.set([]);
     this.roundActivePhase.set(0);
+    this.announce('Cleared requirements checklist.');
   }
 
   toggleTelemetryBar(open?: boolean): void {
@@ -521,9 +1013,7 @@ export class StudioStore {
   }
 
   getPaletteMeta(kind: NodeKind): PaletteItem {
-    return (
-      PALETTE_CATALOG.find((item) => item.kind === kind) ?? PALETTE_CATALOG[0]
-    );
+    return PALETTE_CATALOG.find((item) => item.kind === kind) ?? PALETTE_CATALOG[0];
   }
 
   getServiceOptions(kind: NodeKind): CloudServicePreset[] {
@@ -568,6 +1058,136 @@ export class StudioStore {
     );
   }
 
+  startRequestTrace(): void {
+    const trace = traceSingleRequest(
+      this.nodes(),
+      this.edges(),
+      this.telemetry(),
+      Math.random(),
+      this.requestTraceOverrides(),
+    );
+    this.clearRequestTraceTimer();
+    this.requestTrace.set(trace);
+    this.requestTraceStep.set(0);
+    this.requestTraceOpen.set(trace.hops.length > 0);
+    this.requestTracePlaying.set(trace.hops.length > 1);
+    this.restartRequestTraceTimer();
+    this.announce(
+      trace.hops.length > 0
+        ? `Tracing one request through ${trace.hops.length} hop(s).`
+        : 'No request path found. Add nodes and edges first.',
+    );
+  }
+
+  stopRequestTrace(): void {
+    this.clearRequestTraceTimer();
+    this.requestTrace.set(null);
+    this.requestTraceStep.set(0);
+    this.requestTracePlaying.set(false);
+    this.requestTraceOpen.set(false);
+    this.requestTraceOverrides.set({});
+  }
+
+  setRequestTraceBranch(edgeId: string): void {
+    const current = this.requestTraceCurrentHop();
+    if (!current) return;
+    this.requestTraceOverrides.update((overrides) => ({
+      ...overrides,
+      [current.nodeId]: edgeId,
+    }));
+    this.refreshRequestTrace();
+  }
+
+  clearRequestTraceBranchOverrides(): void {
+    if (!this.requestTrace()) return;
+    this.requestTraceOverrides.set({});
+    this.refreshRequestTrace();
+  }
+
+  private refreshRequestTrace(): void {
+    const trace = traceSingleRequest(
+      this.nodes(),
+      this.edges(),
+      this.telemetry(),
+      Math.random(),
+      this.requestTraceOverrides(),
+    );
+    const step = Math.min(this.requestTraceStep(), Math.max(0, trace.hops.length - 1));
+    this.clearRequestTraceTimer();
+    this.requestTrace.set(trace);
+    this.requestTraceStep.set(step);
+    this.requestTraceOpen.set(trace.hops.length > 0);
+    this.requestTracePlaying.set(false);
+  }
+
+  toggleRequestTracePlayback(): void {
+    const trace = this.requestTrace();
+    if (!trace) {
+      this.startRequestTrace();
+      return;
+    }
+
+    const shouldPlay = !this.requestTracePlaying();
+    if (shouldPlay && this.requestTraceStep() >= trace.hops.length - 1) {
+      this.requestTraceStep.set(0);
+    }
+    this.requestTracePlaying.set(shouldPlay);
+    this.restartRequestTraceTimer();
+  }
+
+  setRequestTraceStep(index: number): void {
+    const trace = this.requestTrace();
+    if (!trace) return;
+    const next = Math.max(0, Math.min(trace.hops.length - 1, index));
+    this.requestTraceStep.set(next);
+    this.requestTracePlaying.set(false);
+    this.clearRequestTraceTimer();
+  }
+
+  isNodeInRequestTrace(nodeId: string): boolean {
+    return this.requestTrace()?.hops.some((hop) => hop.nodeId === nodeId) ?? false;
+  }
+
+  isCurrentTraceNode(nodeId: string): boolean {
+    return this.requestTraceCurrentHop()?.nodeId === nodeId;
+  }
+
+  isEdgeInRequestTrace(edgeId: string): boolean {
+    return this.requestTrace()?.edgeIds.includes(edgeId) ?? false;
+  }
+
+  isCurrentTraceEdge(edgeId: string): boolean {
+    const trace = this.requestTrace();
+    if (!trace) return false;
+    return trace.edgeIds[this.requestTraceStep()] === edgeId;
+  }
+
+  private restartRequestTraceTimer(): void {
+    this.clearRequestTraceTimer();
+    if (!this.requestTracePlaying()) return;
+
+    this.requestTraceTimerHandle = setInterval(() => {
+      const trace = this.requestTrace();
+      if (!trace) {
+        this.clearRequestTraceTimer();
+        return;
+      }
+      const next = this.requestTraceStep() + 1;
+      if (next >= trace.hops.length) {
+        this.requestTracePlaying.set(false);
+        this.clearRequestTraceTimer();
+        return;
+      }
+      this.requestTraceStep.set(next);
+    }, 900);
+  }
+
+  private clearRequestTraceTimer(): void {
+    if (this.requestTraceTimerHandle === null) return;
+    clearInterval(this.requestTraceTimerHandle);
+    this.requestTraceTimerHandle = null;
+  }
+
   toggleCapacityDrawer(open?: boolean): void {
     this.capacityDrawerOpen.update((v) => (open !== undefined ? open : !v));
   }
@@ -585,6 +1205,10 @@ export class StudioStore {
 
   toggleSnapshotsDrawer(open?: boolean): void {
     this.snapshotsOpen.update((v) => (open !== undefined ? open : !v));
+  }
+
+  toggleBackendDesignDrawer(open?: boolean): void {
+    this.backendDesignOpen.update((v) => (open !== undefined ? open : !v));
   }
 
   toggleExportDrawer(open?: boolean): void {
@@ -607,6 +1231,209 @@ export class StudioStore {
       })),
     );
     this.announce('Reset service unit costs to defaults.');
+  }
+
+  addApiEndpoint(): ApiEndpoint {
+    const endpoint = seedApi(
+      this.generateId('api'),
+      'GET',
+      '/v1/resource',
+      'New endpoint',
+      this.defaultApiServiceId(),
+      'user',
+      '',
+      'id: string',
+      'id: string',
+      '200 OK\n400 Bad Request',
+    );
+    this.apiEndpoints.update((list) => [...list, endpoint]);
+    return endpoint;
+  }
+
+  updateApiEndpoint(id: string, patch: Partial<ApiEndpoint>): void {
+    this.apiEndpoints.update((list) =>
+      list.map((endpoint) => (endpoint.id === id ? { ...endpoint, ...patch } : endpoint)),
+    );
+  }
+
+  deleteApiEndpoint(id: string): void {
+    this.apiEndpoints.update((list) => list.filter((endpoint) => endpoint.id !== id));
+  }
+
+  addDataEntity(): DataEntity {
+    const entity = this.buildEntitySeed(this.generateId('entity'), 'NewEntity');
+    this.dataEntities.update((list) => [...list, entity]);
+    return entity;
+  }
+
+  updateDataEntity(id: string, patch: Partial<DataEntity>): void {
+    this.dataEntities.update((list) =>
+      list.map((entity) => (entity.id === id ? { ...entity, ...patch } : entity)),
+    );
+  }
+
+  deleteDataEntity(id: string): void {
+    this.dataEntities.update((list) =>
+      list
+        .filter((entity) => entity.id !== id)
+        .map((entity) => ({
+          ...entity,
+          relations: entity.relations.filter((relation) => relation.targetEntityId !== id),
+        })),
+    );
+  }
+
+  addEntityField(entityId: string): EntityField | null {
+    let added: EntityField | null = null;
+    this.dataEntities.update((list) =>
+      list.map((entity) => {
+        if (entity.id !== entityId) return entity;
+        const index = entity.fields.length + 1;
+        added = seedField(this.generateId('field'), `field_${index}`, 'varchar');
+        return { ...entity, fields: [...entity.fields, added] };
+      }),
+    );
+    return added;
+  }
+
+  updateEntityField(entityId: string, fieldId: string, patch: Partial<EntityField>): void {
+    this.dataEntities.update((list) =>
+      list.map((entity) =>
+        entity.id === entityId
+          ? {
+              ...entity,
+              fields: entity.fields.map((field) =>
+                field.id === fieldId ? { ...field, ...patch } : field,
+              ),
+            }
+          : entity,
+      ),
+    );
+  }
+
+  deleteEntityField(entityId: string, fieldId: string): void {
+    this.dataEntities.update((list) =>
+      list.map((entity) =>
+        entity.id === entityId
+          ? { ...entity, fields: entity.fields.filter((field) => field.id !== fieldId) }
+          : entity,
+      ),
+    );
+  }
+
+  addEntityRelation(entityId: string, targetEntityId?: string): EntityRelation | null {
+    const target =
+      targetEntityId ?? this.dataEntities().find((entity) => entity.id !== entityId)?.id ?? null;
+    if (!target) return null;
+    const relation = seedRelation(this.generateId('rel'), target, '1:N', '');
+    this.dataEntities.update((list) =>
+      list.map((entity) =>
+        entity.id === entityId ? { ...entity, relations: [...entity.relations, relation] } : entity,
+      ),
+    );
+    return relation;
+  }
+
+  updateEntityRelation(entityId: string, relationId: string, patch: Partial<EntityRelation>): void {
+    this.dataEntities.update((list) =>
+      list.map((entity) =>
+        entity.id === entityId
+          ? {
+              ...entity,
+              relations: entity.relations.map((relation) =>
+                relation.id === relationId ? { ...relation, ...patch } : relation,
+              ),
+            }
+          : entity,
+      ),
+    );
+  }
+
+  deleteEntityRelation(entityId: string, relationId: string): void {
+    this.dataEntities.update((list) =>
+      list.map((entity) =>
+        entity.id === entityId
+          ? {
+              ...entity,
+              relations: entity.relations.filter((relation) => relation.id !== relationId),
+            }
+          : entity,
+      ),
+    );
+  }
+
+  buildBackendDesignMarkdown(): string {
+    const nodeMap = new Map(this.nodes().map((node) => [node.id, node]));
+    const lines: string[] = ['# API & Data Design', ''];
+
+    lines.push(`## APIs (${this.apiEndpoints().length})`, '');
+    if (this.apiEndpoints().length === 0) {
+      lines.push('_No API endpoints defined._', '');
+    } else {
+      for (const endpoint of this.apiEndpoints()) {
+        const service = endpoint.serviceId
+          ? (nodeMap.get(endpoint.serviceId)?.label ?? endpoint.serviceId)
+          : 'Unassigned';
+        lines.push(
+          `### ${endpoint.method} ${endpoint.path}`,
+          '',
+          `**${endpoint.name}**`,
+          '',
+          `- Service: ${service}`,
+          `- Auth: ${endpoint.auth}`,
+          endpoint.summary ? `- Summary: ${endpoint.summary}` : '',
+          '',
+          'Request',
+          '```text',
+          endpoint.request.trim() || '(none)',
+          '```',
+          '',
+          'Response',
+          '```text',
+          endpoint.response.trim() || '(none)',
+          '```',
+          '',
+          'Errors',
+          '```text',
+          endpoint.errors.trim() || '(none)',
+          '```',
+          '',
+        );
+      }
+    }
+
+    lines.push(`## Entities (${this.dataEntities().length})`, '');
+    if (this.dataEntities().length === 0) {
+      lines.push('_No entities defined._', '');
+    } else {
+      for (const entity of this.dataEntities()) {
+        const entityMap = new Map(this.dataEntities().map((item) => [item.id, item]));
+        lines.push(`### ${entity.name}`, '');
+        if (entity.description.trim()) lines.push(entity.description.trim(), '');
+        lines.push('| Field | Type | Key | Nullable |', '| --- | --- | --- | --- |');
+        if (entity.fields.length === 0) {
+          lines.push('| _none_ |  |  |  |');
+        } else {
+          for (const field of entity.fields) {
+            lines.push(
+              `| ${field.name || '_unnamed_'} | ${field.type || 'varchar'} | ${field.isPrimaryKey ? 'PK' : ''} | ${field.isNullable ? 'yes' : 'no'} |`,
+            );
+          }
+        }
+        if (entity.relations.length > 0) {
+          lines.push('', 'Relationships', '');
+          for (const relation of entity.relations) {
+            const target = entityMap.get(relation.targetEntityId)?.name ?? relation.targetEntityId;
+            lines.push(
+              `- ${relation.kind} -> ${target}${relation.label ? ` (${relation.label})` : ''}`,
+            );
+          }
+        }
+        lines.push('');
+      }
+    }
+
+    return lines.filter((line) => line !== undefined).join('\n');
   }
 
   saveSnapshot(): void {
@@ -639,6 +1466,7 @@ export class StudioStore {
     const snap = this.snapshots().find((s) => s.id === snapshotId);
     if (!snap) return;
 
+    this.stopRequestTrace();
     this.nodes.set(snap.nodes.map((n) => ({ ...n })));
     this.edges.set(snap.edges.map((e) => ({ ...e })));
     this.setCustomRps(snap.targetRps);
@@ -682,9 +1510,7 @@ export class StudioStore {
     const clampedX = Math.max(16, Math.round(x));
     const clampedY = Math.max(16, Math.round(y));
     this.nodes.update((list) =>
-      list.map((node) =>
-        node.id === id ? { ...node, x: clampedX, y: clampedY } : node,
-      ),
+      list.map((node) => (node.id === id ? { ...node, x: clampedX, y: clampedY } : node)),
     );
   }
 
@@ -704,6 +1530,12 @@ export class StudioStore {
         | 'cacheHitRatio'
         | 'ttlSeconds'
         | 'isFailed'
+        | 'forwardPercent'
+        | 'successPercent'
+        | 'asyncPercent'
+        | 'storagePercent'
+        | 'readPercent'
+        | 'consumePercent'
       >
     >,
   ): void {
@@ -726,6 +1558,13 @@ export class StudioStore {
           patch.cacheHitRatio !== undefined
             ? Math.max(0, Math.min(99, Math.round(Number(patch.cacheHitRatio) || 0)))
             : node.cacheHitRatio;
+        const nextPercent = (
+          value: number | undefined,
+          current: number | undefined,
+        ): number | undefined =>
+          value !== undefined
+            ? Math.max(0, Math.min(100, Math.round(Number(value) || 0)))
+            : current;
         return {
           ...node,
           ...patch,
@@ -733,8 +1572,21 @@ export class StudioStore {
           capacityPerReplica: nextCap,
           costPerReplica: nextCost,
           cacheHitRatio: nextCacheHit,
+          forwardPercent: nextPercent(patch.forwardPercent, node.forwardPercent),
+          successPercent: nextPercent(patch.successPercent, node.successPercent),
+          asyncPercent: nextPercent(patch.asyncPercent, node.asyncPercent),
+          storagePercent: nextPercent(patch.storagePercent, node.storagePercent),
+          readPercent: nextPercent(patch.readPercent, node.readPercent),
+          consumePercent: nextPercent(patch.consumePercent, node.consumePercent),
         };
       }),
+    );
+  }
+
+  updateNodeFlowField(id: string, field: NodeFlowFieldKey, value: number): void {
+    const clamped = Math.max(0, Math.min(100, Math.round(Number(value) || 0)));
+    this.nodes.update((list) =>
+      list.map((node) => (node.id === id ? { ...node, [field]: clamped } : node)),
     );
   }
 
@@ -830,9 +1682,7 @@ export class StudioStore {
     if (!target) return;
     this.snapshotForUndo();
     this.nodes.update((list) => list.filter((n) => n.id !== id));
-    this.edges.update((list) =>
-      list.filter((e) => e.sourceId !== id && e.targetId !== id),
-    );
+    this.edges.update((list) => list.filter((e) => e.sourceId !== id && e.targetId !== id));
     if (this.selectedNodeId() === id) {
       this.selectedNodeId.set(null);
     }
@@ -864,9 +1714,7 @@ export class StudioStore {
   ): ArchEdge | null {
     if (!sourceId || !targetId || sourceId === targetId) return null;
 
-    const existing = this.edges().find(
-      (e) => e.sourceId === sourceId && e.targetId === targetId,
-    );
+    const existing = this.edges().find((e) => e.sourceId === sourceId && e.targetId === targetId);
     if (existing) {
       this.selectEdge(existing.id);
       this.announce('Connection already exists; selected existing edge.');
@@ -896,7 +1744,7 @@ export class StudioStore {
     return edge;
   }
 
-  updateEdge(id: string, patch: Partial<Pick<ArchEdge, 'label' | 'protocol'>>): void {
+  updateEdge(id: string, patch: Partial<Pick<ArchEdge, 'label' | 'protocol' | 'condition'>>): void {
     this.edges.update((list) =>
       list.map((edge) => (edge.id === id ? { ...edge, ...patch } : edge)),
     );
@@ -910,6 +1758,15 @@ export class StudioStore {
     });
   }
 
+  setEdgeCondition(id: string, condition: EdgeCondition): void {
+    this.updateEdge(id, { condition });
+    this.announce(
+      condition === 'always'
+        ? 'Edge condition cleared (always routes).'
+        : `Edge condition set to “${condition}”.`,
+    );
+  }
+
   removeEdge(id: string): void {
     if (!this.edges().some((e) => e.id === id)) return;
     this.snapshotForUndo();
@@ -921,12 +1778,15 @@ export class StudioStore {
   }
 
   loadScenario(scenario: SampleScenarioId): void {
+    this.stopRequestTrace();
     this.activeScenario.set(scenario);
     const nodes = this.buildScenarioNodes(scenario);
     const edges = this.buildScenarioEdges(scenario);
     this.nodes.set(nodes);
     this.edges.set(edges);
-    this.roundChecklist.set(this.buildScenarioChecklist(scenario));
+    this.roundChecklist.set([]);
+    this.apiEndpoints.set(this.buildScenarioApiEndpoints(scenario));
+    this.dataEntities.set(this.buildScenarioDataEntities(scenario));
     this.roundActivePhase.set(0);
     this.selectedNodeId.set(nodes[2]?.id ?? nodes[0]?.id ?? null);
     this.selectedEdgeId.set(null);
@@ -952,6 +1812,7 @@ export class StudioStore {
     if (this.nodes().length > 0 || this.edges().length > 0) {
       this.snapshotForUndo();
     }
+    this.stopRequestTrace();
     this.nodes.set([]);
     this.edges.set([]);
     this.clearSelection();
@@ -976,7 +1837,8 @@ export class StudioStore {
     }
 
     for (const e of edges) {
-      if (!nodeMap.has(e.sourceId) || !nodeMap.has(e.targetId) || e.sourceId === e.targetId) continue;
+      if (!nodeMap.has(e.sourceId) || !nodeMap.has(e.targetId) || e.sourceId === e.targetId)
+        continue;
       inDegree.set(e.targetId, (inDegree.get(e.targetId) ?? 0) + 1);
       outEdges.get(e.sourceId)!.push(e);
       inParents.get(e.targetId)!.push(e.sourceId);
@@ -999,6 +1861,12 @@ export class StudioStore {
       'search-index': 6,
       notification: 6,
       monitoring: 6,
+      dns: 1,
+      waf: 1,
+      'auth-service': 3,
+      'websocket-gateway': 3,
+      'stream-processor': 5,
+      'vector-db': 6,
     };
 
     const layer = new Map<string, number>();
@@ -1052,11 +1920,13 @@ export class StudioStore {
           );
           const baryA =
             parentsA.length > 0
-              ? parentsA.reduce((sum, pid) => sum + (rowIndexMap.get(pid) ?? 0), 0) / parentsA.length
+              ? parentsA.reduce((sum, pid) => sum + (rowIndexMap.get(pid) ?? 0), 0) /
+                parentsA.length
               : a.y / 140;
           const baryB =
             parentsB.length > 0
-              ? parentsB.reduce((sum, pid) => sum + (rowIndexMap.get(pid) ?? 0), 0) / parentsB.length
+              ? parentsB.reduce((sum, pid) => sum + (rowIndexMap.get(pid) ?? 0), 0) /
+                parentsB.length
               : b.y / 140;
           if (Math.abs(baryA - baryB) > 0.05) return baryA - baryB;
         }
@@ -1070,8 +1940,10 @@ export class StudioStore {
 
     const colCount = Math.max(1, colIndices.length);
     const colStep =
-      colCount <= 1 ? 350 : Math.max(320, Math.min(358, Math.floor((1700 - 44 - 276) / (colCount - 1))));
-    const rowStep = 148;
+      colCount <= 1
+        ? 350
+        : Math.max(360, Math.min(480, Math.floor((1760 - 44 - 276) / (colCount - 1))));
+    const rowStep = 164;
     const nodeHeight = 116;
     const maxRows = Math.max(...Array.from(columns.values()).map((c) => c.length));
     const stageCenterY = Math.max(260, (maxRows * rowStep) / 2 + 44);
@@ -1152,9 +2024,7 @@ export class StudioStore {
 
     const orphanNodes = nodes.filter((n) => !connectedIds.has(n.id));
     const spofNodes = nodes.filter((n) => telem.nodeMetrics[n.id]?.isSpof);
-    const overloadedNodes = nodes.filter(
-      (n) => telem.nodeMetrics[n.id]?.status === 'overloaded',
-    );
+    const overloadedNodes = nodes.filter((n) => telem.nodeMetrics[n.id]?.status === 'overloaded');
     const documentedNodes = nodes.filter((n) => n.notes.trim().length >= 12);
 
     // 1. Core Architecture Coverage (0-25)
@@ -1192,10 +2062,7 @@ export class StudioStore {
     const docsScore =
       nodes.length > 0 ? Math.round((documentedNodes.length / nodes.length) * 20) : 0;
 
-    const overallScore = Math.min(
-      100,
-      coverageScore + loadScore + resilienceScore + docsScore,
-    );
+    const overallScore = Math.min(100, coverageScore + loadScore + resilienceScore + docsScore);
 
     const tier: MockEvaluationResult['tier'] =
       overallScore >= 85
@@ -1337,14 +2204,13 @@ export class StudioStore {
         ...node,
         serviceId: preset.id,
         serviceName: preset.name,
-        costPerReplica: preset.suggestedCostPerReplica ?? this.getPaletteMeta(node.kind).costPerReplica,
+        costPerReplica:
+          preset.suggestedCostPerReplica ?? this.getPaletteMeta(node.kind).costPerReplica,
       };
     });
   }
 
-  private buildRawScenarioNodes(
-    scenario: SampleScenarioId,
-  ): Omit<ArchNode, 'costPerReplica'>[] {
+  private buildRawScenarioNodes(scenario: SampleScenarioId): Omit<ArchNode, 'costPerReplica'>[] {
     if (scenario === 'url-shortener') {
       return [
         {
@@ -2713,23 +3579,641 @@ export class StudioStore {
     if (targetKind === 'redis' || targetKind === 'cdn') {
       return { protocol: 'cache', label: 'Cache Lookup' };
     }
-    if (targetKind === 'message-queue' || targetKind === 'pub-sub') {
+    if (
+      targetKind === 'message-queue' ||
+      targetKind === 'pub-sub' ||
+      targetKind === 'stream-processor'
+    ) {
       return { protocol: 'async-queue', label: 'Async Event' };
     }
     if (targetKind === 'worker' || targetKind === 'notification') {
       return { protocol: 'async-queue', label: 'Dispatch Job' };
     }
+    if (targetKind === 'auth-service') {
+      return { protocol: 'sync-http', label: 'Auth Check' };
+    }
+    if (targetKind === 'websocket-gateway') {
+      return { protocol: 'sync-http', label: 'WS Upgrade' };
+    }
     if (
       targetKind === 'sql-db' ||
       targetKind === 'nosql-db' ||
       targetKind === 'object-storage' ||
-      targetKind === 'search-index'
+      targetKind === 'search-index' ||
+      targetKind === 'vector-db'
     ) {
       return sourceKind === targetKind
         ? { protocol: 'replication', label: 'Replication' }
         : { protocol: 'db-rw', label: 'Read / Write' };
     }
     return { protocol: 'sync-http', label: 'HTTPS / REST' };
+  }
+
+  private defaultApiServiceId(): string | null {
+    const preferred = this.nodes().find(
+      (node) =>
+        node.kind === 'api-gateway' || node.kind === 'app-server' || node.kind === 'load-balancer',
+    );
+    return preferred?.id ?? this.nodes()[0]?.id ?? null;
+  }
+
+  private buildEntitySeed(
+    id: string,
+    name: string,
+    description = '',
+    fields: EntityField[] = [],
+    relations: EntityRelation[] = [],
+  ): DataEntity {
+    return {
+      id,
+      name,
+      description,
+      fields: fields.length > 0 ? fields : [seedField(`${id}-id`, 'id', 'uuid', true, false)],
+      relations,
+    };
+  }
+
+  private buildScenarioApiEndpoints(scenario: SampleScenarioId): ApiEndpoint[] {
+    if (scenario === 'url-shortener') {
+      return [
+        seedApi(
+          'us-api-create',
+          'POST',
+          '/v1/links',
+          'Create short link',
+          'us-app',
+          'user',
+          'Mint a short code for a long URL with optional expiry.',
+          'longUrl: string\ncustomAlias?: string\nexpiresAt?: string',
+          'code: string\nshortUrl: string\nexpiresAt: string | null',
+          '201 Created\n400 Invalid URL\n409 Alias already taken',
+        ),
+        seedApi(
+          'us-api-redirect',
+          'GET',
+          '/:code',
+          'Redirect short link',
+          'us-app',
+          'public',
+          'Resolve a short code and redirect the caller.',
+          'code: string (path)',
+          'HTTP 302 with Location header',
+          '302 Found\n404 Unknown code\n410 Link expired',
+        ),
+        seedApi(
+          'us-api-stats',
+          'GET',
+          '/v1/links/:code/stats',
+          'Read click analytics',
+          'us-app',
+          'user',
+          'Aggregate click counts over a time window.',
+          'code: string (path)\nfrom?: string\nto?: string',
+          'clicks: number\ncountries: [{ country, clicks }]\ntopReferrers: [{ referrer, clicks }]',
+          '200 OK\n403 Not owner\n404 Unknown code',
+        ),
+      ];
+    }
+
+    if (scenario === 'realtime-chat') {
+      return [
+        seedApi(
+          'rc-api-socket',
+          'WS',
+          '/v1/ws',
+          'Realtime chat socket',
+          'rc-lb',
+          'user',
+          'Upgrade to a persistent WebSocket for live events.',
+          'Authorization: Bearer <jwt>\nSec-WebSocket-Protocol: chat.v1',
+          'message.created\nmessage.read\npresence.updated',
+          '101 Switching Protocols\n401 Unauthorized\n429 Connection limit',
+        ),
+        seedApi(
+          'rc-api-send',
+          'POST',
+          '/v1/channels/:channelId/messages',
+          'Send message',
+          'rc-app',
+          'user',
+          'Append a message and fan it out to channel members.',
+          'clientMessageId: string\nbody: string\ncontentType: text | markdown',
+          'messageId: string\nsequence: number\nsentAt: string',
+          '201 Created\n403 Not a member\n429 Slow down',
+        ),
+        seedApi(
+          'rc-api-history',
+          'GET',
+          '/v1/channels/:channelId/messages',
+          'Read message history',
+          'rc-app',
+          'user',
+          'Page backwards through persisted channel history.',
+          'channelId: string (path)\nbefore?: string\nlimit?: number',
+          'messages: [{ messageId, senderId, body, sentAt }]\nnextCursor: string | null',
+          '200 OK\n403 Not a member\n404 Unknown channel',
+        ),
+      ];
+    }
+
+    if (scenario === 'video-streaming') {
+      return [
+        seedApi(
+          'vs-api-upload',
+          'POST',
+          '/v1/uploads',
+          'Create multipart upload',
+          'vs-ingest',
+          'user',
+          'Request signed part URLs for a new video upload.',
+          'filename: string\nsizeBytes: number\ncontentType: string',
+          'videoId: string\nuploadId: string\npartUrls: string[]',
+          '201 Created\n400 Unsupported media\n413 File too large',
+        ),
+        seedApi(
+          'vs-api-transcode',
+          'POST',
+          '/v1/videos/:videoId/transcode',
+          'Start transcode job',
+          'vs-ingest',
+          'service',
+          'Queue a multi-bitrate HLS transcode job.',
+          'videoId: string (path)\nprofiles: [240p, 480p, 720p, 1080p]',
+          'jobId: string\nstatus: queued',
+          '202 Accepted\n404 Unknown video\n409 Job already running',
+        ),
+        seedApi(
+          'vs-api-manifest',
+          'GET',
+          '/v1/videos/:videoId/manifest',
+          'Fetch playback manifest',
+          'vs-cdn',
+          'public',
+          'Resolve the closest CDN manifest for adaptive playback.',
+          'videoId: string (path)\nregion?: string',
+          'manifestUrl: string\nttlSeconds: number\nvariants: [{ height, bitrateKbps }]',
+          '200 OK\n404 Not published\n451 Unavailable in region',
+        ),
+      ];
+    }
+
+    if (scenario === 'ecommerce-platform') {
+      return [
+        seedApi(
+          'ec-api-products',
+          'GET',
+          '/v1/catalog/products',
+          'Search catalog',
+          'ec-cat',
+          'public',
+          'Search and filter the product catalog.',
+          'query?: string\ncategory?: string\ncursor?: string\nlimit?: number',
+          'products: [{ productId, title, priceCents, availability }]\nnextCursor: string | null',
+          '200 OK\n429 Rate limited',
+        ),
+        seedApi(
+          'ec-api-cart',
+          'POST',
+          '/v1/cart/items',
+          'Add cart item',
+          'ec-gw',
+          'user',
+          'Add or update a product quantity in the active cart.',
+          'productId: string\nquantity: number',
+          'cartId: string\nitemCount: number\nsubtotalCents: number',
+          '200 OK\n409 Out of stock\n422 Invalid quantity',
+        ),
+        seedApi(
+          'ec-api-order',
+          'POST',
+          '/v1/orders',
+          'Place order',
+          'ec-gw',
+          'user',
+          'Create an idempotent order from the current cart.',
+          'cartId: string\nidempotencyKey: string\npaymentMethodId: string',
+          'orderId: string\nstatus: placed | pending_payment\ntotalCents: number',
+          '201 Created\n402 Payment required\n409 Cart changed',
+        ),
+        seedApi(
+          'ec-api-payment',
+          'POST',
+          '/v1/payments/authorize',
+          'Authorize payment',
+          'ec-pay',
+          'service',
+          'Internal call to authorize a payment before order confirmation.',
+          'orderId: string\namountCents: number\nidempotencyKey: string',
+          'paymentId: string\nstatus: authorized | declined',
+          '200 OK\n402 Declined\n409 Duplicate request',
+        ),
+      ];
+    }
+
+    if (scenario === 'event-observability') {
+      return [
+        seedApi(
+          'eo-api-metrics',
+          'POST',
+          '/v1/ingest/metrics',
+          'Ingest metric batch',
+          'eo-gw',
+          'service',
+          'Accept a bounded batch of time-series points.',
+          'resource: { service, region, host }\npoints: [{ name, value, at, tags }]',
+          'accepted: number\nrejected: number\nretryAfterMs?: number',
+          '202 Accepted\n413 Batch too large\n429 Ingest limited',
+        ),
+        seedApi(
+          'eo-api-logs',
+          'POST',
+          '/v1/ingest/logs',
+          'Ingest log batch',
+          'eo-gw',
+          'service',
+          'Accept structured logs with sampling metadata.',
+          'resource: { service, region }\nentries: [{ level, message, at, traceId }]',
+          'accepted: number\nrejected: number',
+          '202 Accepted\n413 Batch too large\n429 Ingest limited',
+        ),
+        seedApi(
+          'eo-api-incidents',
+          'GET',
+          '/v1/incidents',
+          'List incidents',
+          'eo-gw',
+          'user',
+          'List open and recent incidents for the workspace.',
+          'status?: open | acknowledged | resolved\nservice?: string\nlimit?: number',
+          'incidents: [{ incidentId, severity, status, startedAt, service }]',
+          '200 OK\n403 Missing workspace role',
+        ),
+        seedApi(
+          'eo-api-ack',
+          'POST',
+          '/v1/alerts/:alertId/ack',
+          'Acknowledge alert',
+          'eo-gw',
+          'user',
+          'Acknowledge an alert and assign the responder.',
+          'alertId: string (path)\nassigneeId?: string',
+          'alertId: string\nstatus: acknowledged\nacknowledgedAt: string',
+          '200 OK\n404 Unknown alert\n409 Already resolved',
+        ),
+      ];
+    }
+
+    return [
+      seedApi(
+        'tb-api-seats',
+        'GET',
+        '/v1/events/:eventId/seats',
+        'List available seats',
+        'tb-app',
+        'public',
+        'Return the current seat map for an event.',
+        'eventId: string (path)\nsection?: string',
+        'seats: [{ seatId, section, row, number, priceCents, status }]',
+        '200 OK\n404 Event not found',
+      ),
+      seedApi(
+        'tb-api-book',
+        'POST',
+        '/v1/bookings',
+        'Create booking hold',
+        'tb-app',
+        'user',
+        'Atomically hold seats and create a short-lived booking.',
+        'eventId: string\nseatIds: string[]\nidempotencyKey: string',
+        'bookingId: string\nstatus: held\nexpiresAt: string\ntotalCents: number',
+        '201 Created\n409 Seat unavailable\n429 Rate limited',
+      ),
+      seedApi(
+        'tb-api-booking',
+        'GET',
+        '/v1/bookings/:bookingId',
+        'Get booking status',
+        'tb-app',
+        'user',
+        'Read the current hold or payment state for a booking.',
+        'bookingId: string (path)',
+        'bookingId: string\nstatus: held | paid | expired\nseats: string[]\ntotalCents: number\nexpiresAt: string',
+        '200 OK\n403 Not owner\n404 Not found',
+      ),
+    ];
+  }
+
+  private buildScenarioDataEntities(scenario: SampleScenarioId): DataEntity[] {
+    if (scenario === 'url-shortener') {
+      return [
+        this.buildEntitySeed(
+          'us-ent-link',
+          'Link',
+          'Short-code mapping and ownership.',
+          [
+            seedField('us-ent-link-f1', 'id', 'uuid', true),
+            seedField('us-ent-link-f2', 'shortCode', 'varchar(10)'),
+            seedField('us-ent-link-f3', 'longUrl', 'text'),
+            seedField('us-ent-link-f4', 'userId', 'uuid', false, true),
+            seedField('us-ent-link-f5', 'expiresAt', 'timestamptz', false, true),
+            seedField('us-ent-link-f6', 'createdAt', 'timestamptz'),
+          ],
+          [seedRelation('us-ent-link-r1', 'us-ent-click', '1:N', 'has clicks')],
+        ),
+        this.buildEntitySeed(
+          'us-ent-click',
+          'ClickEvent',
+          'Append-only redirect analytics.',
+          [
+            seedField('us-ent-click-f1', 'id', 'bigint', true),
+            seedField('us-ent-click-f2', 'shortCode', 'varchar(10)'),
+            seedField('us-ent-click-f3', 'clickedAt', 'timestamptz'),
+            seedField('us-ent-click-f4', 'country', 'char(2)', false, true),
+            seedField('us-ent-click-f5', 'referrer', 'text', false, true),
+          ],
+          [seedRelation('us-ent-click-r1', 'us-ent-link', 'N:1', 'belongs to')],
+        ),
+        this.buildEntitySeed(
+          'us-ent-user',
+          'User',
+          'Account that owns links.',
+          [
+            seedField('us-ent-user-f1', 'id', 'uuid', true),
+            seedField('us-ent-user-f2', 'email', 'citext'),
+            seedField('us-ent-user-f3', 'createdAt', 'timestamptz'),
+          ],
+          [seedRelation('us-ent-user-r1', 'us-ent-link', '1:N', 'owns')],
+        ),
+      ];
+    }
+
+    if (scenario === 'realtime-chat') {
+      return [
+        this.buildEntitySeed(
+          'rc-ent-user',
+          'User',
+          'Chat identity and presence state.',
+          [
+            seedField('rc-ent-user-f1', 'id', 'uuid', true),
+            seedField('rc-ent-user-f2', 'displayName', 'varchar(80)'),
+            seedField('rc-ent-user-f3', 'lastSeenAt', 'timestamptz', false, true),
+          ],
+          [seedRelation('rc-ent-user-r1', 'rc-ent-message', '1:N', 'sends')],
+        ),
+        this.buildEntitySeed(
+          'rc-ent-channel',
+          'Channel',
+          'Conversation boundary and membership.',
+          [
+            seedField('rc-ent-channel-f1', 'id', 'uuid', true),
+            seedField('rc-ent-channel-f2', 'name', 'varchar(120)', false, true),
+            seedField('rc-ent-channel-f3', 'isGroup', 'boolean'),
+            seedField('rc-ent-channel-f4', 'createdAt', 'timestamptz'),
+          ],
+          [seedRelation('rc-ent-channel-r1', 'rc-ent-message', '1:N', 'contains')],
+        ),
+        this.buildEntitySeed(
+          'rc-ent-message',
+          'Message',
+          'Ordered durable chat message.',
+          [
+            seedField('rc-ent-message-f1', 'id', 'uuid', true),
+            seedField('rc-ent-message-f2', 'channelId', 'uuid'),
+            seedField('rc-ent-message-f3', 'senderId', 'uuid'),
+            seedField('rc-ent-message-f4', 'sequence', 'bigint'),
+            seedField('rc-ent-message-f5', 'body', 'text'),
+            seedField('rc-ent-message-f6', 'sentAt', 'timestamptz'),
+          ],
+          [
+            seedRelation('rc-ent-message-r1', 'rc-ent-channel', 'N:1', 'belongs to'),
+            seedRelation('rc-ent-message-r2', 'rc-ent-user', 'N:1', 'sent by'),
+            seedRelation('rc-ent-message-r3', 'rc-ent-receipt', '1:N', 'has receipts'),
+          ],
+        ),
+        this.buildEntitySeed('rc-ent-receipt', 'ReadReceipt', 'Per-user read position.', [
+          seedField('rc-ent-receipt-f1', 'messageId', 'uuid', true),
+          seedField('rc-ent-receipt-f2', 'userId', 'uuid', true),
+          seedField('rc-ent-receipt-f3', 'readAt', 'timestamptz'),
+        ]),
+      ];
+    }
+
+    if (scenario === 'video-streaming') {
+      return [
+        this.buildEntitySeed(
+          'vs-ent-video',
+          'Video',
+          'Source asset and publishing state.',
+          [
+            seedField('vs-ent-video-f1', 'id', 'uuid', true),
+            seedField('vs-ent-video-f2', 'creatorId', 'uuid'),
+            seedField('vs-ent-video-f3', 'title', 'varchar(200)'),
+            seedField('vs-ent-video-f4', 'status', 'varchar(24)'),
+            seedField('vs-ent-video-f5', 'publishedAt', 'timestamptz', false, true),
+          ],
+          [seedRelation('vs-ent-video-r1', 'vs-ent-rendition', '1:N', 'has renditions')],
+        ),
+        this.buildEntitySeed(
+          'vs-ent-rendition',
+          'Rendition',
+          'Encoded HLS variant metadata.',
+          [
+            seedField('vs-ent-rendition-f1', 'id', 'uuid', true),
+            seedField('vs-ent-rendition-f2', 'videoId', 'uuid'),
+            seedField('vs-ent-rendition-f3', 'height', 'smallint'),
+            seedField('vs-ent-rendition-f4', 'bitrateKbps', 'integer'),
+            seedField('vs-ent-rendition-f5', 'manifestUrl', 'text'),
+          ],
+          [seedRelation('vs-ent-rendition-r1', 'vs-ent-video', 'N:1', 'belongs to')],
+        ),
+        this.buildEntitySeed(
+          'vs-ent-session',
+          'PlaybackSession',
+          'Per-user playback telemetry.',
+          [
+            seedField('vs-ent-session-f1', 'id', 'uuid', true),
+            seedField('vs-ent-session-f2', 'videoId', 'uuid'),
+            seedField('vs-ent-session-f3', 'userId', 'uuid', false, true),
+            seedField('vs-ent-session-f4', 'startedAt', 'timestamptz'),
+            seedField('vs-ent-session-f5', 'watchSeconds', 'integer'),
+          ],
+          [seedRelation('vs-ent-session-r1', 'vs-ent-video', 'N:1', 'plays')],
+        ),
+      ];
+    }
+
+    if (scenario === 'ecommerce-platform') {
+      return [
+        this.buildEntitySeed(
+          'ec-ent-product',
+          'Product',
+          'Sellable catalog item.',
+          [
+            seedField('ec-ent-product-f1', 'id', 'uuid', true),
+            seedField('ec-ent-product-f2', 'sku', 'varchar(40)'),
+            seedField('ec-ent-product-f3', 'title', 'varchar(200)'),
+            seedField('ec-ent-product-f4', 'priceCents', 'integer'),
+            seedField('ec-ent-product-f5', 'stock', 'integer'),
+          ],
+          [seedRelation('ec-ent-product-r1', 'ec-ent-order', 'N:M', 'ordered in')],
+        ),
+        this.buildEntitySeed(
+          'ec-ent-cart',
+          'Cart',
+          'Active shopping cart.',
+          [
+            seedField('ec-ent-cart-f1', 'id', 'uuid', true),
+            seedField('ec-ent-cart-f2', 'userId', 'uuid', false, true),
+            seedField('ec-ent-cart-f3', 'updatedAt', 'timestamptz'),
+          ],
+          [seedRelation('ec-ent-cart-r1', 'ec-ent-order', '1:1', 'converts to')],
+        ),
+        this.buildEntitySeed(
+          'ec-ent-order',
+          'Order',
+          'Immutable order and payment state.',
+          [
+            seedField('ec-ent-order-f1', 'id', 'uuid', true),
+            seedField('ec-ent-order-f2', 'userId', 'uuid'),
+            seedField('ec-ent-order-f3', 'status', 'varchar(24)'),
+            seedField('ec-ent-order-f4', 'totalCents', 'integer'),
+            seedField('ec-ent-order-f5', 'createdAt', 'timestamptz'),
+          ],
+          [seedRelation('ec-ent-order-r1', 'ec-ent-payment', '1:N', 'has payments')],
+        ),
+        this.buildEntitySeed(
+          'ec-ent-payment',
+          'Payment',
+          'Authorization and capture attempts.',
+          [
+            seedField('ec-ent-payment-f1', 'id', 'uuid', true),
+            seedField('ec-ent-payment-f2', 'orderId', 'uuid'),
+            seedField('ec-ent-payment-f3', 'status', 'varchar(24)'),
+            seedField('ec-ent-payment-f4', 'amountCents', 'integer'),
+            seedField('ec-ent-payment-f5', 'providerRef', 'varchar(80)', false, true),
+          ],
+          [seedRelation('ec-ent-payment-r1', 'ec-ent-order', 'N:1', 'belongs to')],
+        ),
+      ];
+    }
+
+    if (scenario === 'event-observability') {
+      return [
+        this.buildEntitySeed(
+          'eo-ent-service',
+          'Service',
+          'Observed service and ownership.',
+          [
+            seedField('eo-ent-service-f1', 'id', 'uuid', true),
+            seedField('eo-ent-service-f2', 'name', 'varchar(120)'),
+            seedField('eo-ent-service-f3', 'team', 'varchar(80)'),
+            seedField('eo-ent-service-f4', 'tier', 'smallint'),
+          ],
+          [seedRelation('eo-ent-service-r1', 'eo-ent-incident', '1:N', 'raises')],
+        ),
+        this.buildEntitySeed(
+          'eo-ent-metric',
+          'MetricWindow',
+          'Rolled-up time-series bucket.',
+          [
+            seedField('eo-ent-metric-f1', 'id', 'bigint', true),
+            seedField('eo-ent-metric-f2', 'serviceId', 'uuid'),
+            seedField('eo-ent-metric-f3', 'name', 'varchar(120)'),
+            seedField('eo-ent-metric-f4', 'windowStart', 'timestamptz'),
+            seedField('eo-ent-metric-f5', 'p95', 'double'),
+            seedField('eo-ent-metric-f6', 'errorRate', 'double'),
+          ],
+          [seedRelation('eo-ent-metric-r1', 'eo-ent-service', 'N:1', 'reports')],
+        ),
+        this.buildEntitySeed(
+          'eo-ent-incident',
+          'Incident',
+          'Grouped alert lifecycle.',
+          [
+            seedField('eo-ent-incident-f1', 'id', 'uuid', true),
+            seedField('eo-ent-incident-f2', 'serviceId', 'uuid'),
+            seedField('eo-ent-incident-f3', 'severity', 'varchar(12)'),
+            seedField('eo-ent-incident-f4', 'status', 'varchar(16)'),
+            seedField('eo-ent-incident-f5', 'startedAt', 'timestamptz'),
+          ],
+          [seedRelation('eo-ent-incident-r1', 'eo-ent-alert', '1:N', 'triggered by')],
+        ),
+        this.buildEntitySeed(
+          'eo-ent-alert',
+          'AlertRule',
+          'Threshold and routing definition.',
+          [
+            seedField('eo-ent-alert-f1', 'id', 'uuid', true),
+            seedField('eo-ent-alert-f2', 'serviceId', 'uuid'),
+            seedField('eo-ent-alert-f3', 'metric', 'varchar(120)'),
+            seedField('eo-ent-alert-f4', 'threshold', 'double'),
+            seedField('eo-ent-alert-f5', 'route', 'varchar(120)'),
+          ],
+          [seedRelation('eo-ent-alert-r1', 'eo-ent-service', 'N:1', 'watches')],
+        ),
+      ];
+    }
+
+    return [
+      this.buildEntitySeed(
+        'tb-ent-event',
+        'Event',
+        'Bookable event and schedule.',
+        [
+          seedField('tb-ent-event-f1', 'id', 'uuid', true),
+          seedField('tb-ent-event-f2', 'name', 'varchar(160)'),
+          seedField('tb-ent-event-f3', 'venueId', 'uuid'),
+          seedField('tb-ent-event-f4', 'startsAt', 'timestamptz'),
+          seedField('tb-ent-event-f5', 'status', 'varchar(20)'),
+        ],
+        [seedRelation('tb-ent-event-r1', 'tb-ent-seat', '1:N', 'has seats')],
+      ),
+      this.buildEntitySeed(
+        'tb-ent-seat',
+        'Seat',
+        'Seat inventory and hold state.',
+        [
+          seedField('tb-ent-seat-f1', 'id', 'uuid', true),
+          seedField('tb-ent-seat-f2', 'eventId', 'uuid'),
+          seedField('tb-ent-seat-f3', 'section', 'varchar(20)'),
+          seedField('tb-ent-seat-f4', 'row', 'varchar(10)'),
+          seedField('tb-ent-seat-f5', 'number', 'smallint'),
+          seedField('tb-ent-seat-f6', 'priceCents', 'integer'),
+          seedField('tb-ent-seat-f7', 'status', 'varchar(20)'),
+        ],
+        [seedRelation('tb-ent-seat-r1', 'tb-ent-event', 'N:1', 'belongs to')],
+      ),
+      this.buildEntitySeed(
+        'tb-ent-booking',
+        'Booking',
+        'Short-lived seat hold and payment state.',
+        [
+          seedField('tb-ent-booking-f1', 'id', 'uuid', true),
+          seedField('tb-ent-booking-f2', 'userId', 'uuid'),
+          seedField('tb-ent-booking-f3', 'eventId', 'uuid'),
+          seedField('tb-ent-booking-f4', 'seatIds', 'uuid[]'),
+          seedField('tb-ent-booking-f5', 'status', 'varchar(20)'),
+          seedField('tb-ent-booking-f6', 'totalCents', 'integer'),
+          seedField('tb-ent-booking-f7', 'expiresAt', 'timestamptz'),
+        ],
+        [
+          seedRelation('tb-ent-booking-r1', 'tb-ent-event', 'N:1', 'for event'),
+          seedRelation('tb-ent-booking-r2', 'tb-ent-seat', 'N:M', 'holds seats'),
+        ],
+      ),
+      this.buildEntitySeed(
+        'tb-ent-user',
+        'User',
+        'Buyer account and contact record.',
+        [
+          seedField('tb-ent-user-f1', 'id', 'uuid', true),
+          seedField('tb-ent-user-f2', 'email', 'citext'),
+          seedField('tb-ent-user-f3', 'displayName', 'varchar(80)'),
+          seedField('tb-ent-user-f4', 'createdAt', 'timestamptz'),
+        ],
+        [seedRelation('tb-ent-user-r1', 'tb-ent-booking', '1:N', 'owns')],
+      ),
+    ];
   }
 
   private generateId(prefix: string): string {
@@ -2740,63 +4224,243 @@ export class StudioStore {
   private buildScenarioChecklist(scenario: SampleScenarioId): RoundChecklistItem[] {
     if (scenario === 'url-shortener') {
       return [
-        { id: 'req-1', type: 'functional', text: 'Create short alias from long URL with custom expiry', checked: true },
-        { id: 'req-2', type: 'functional', text: 'Redirect 302 lookup in single fast path', checked: true },
-        { id: 'req-3', type: 'functional', text: 'Track lightweight click analytics asynchronously', checked: false },
-        { id: 'req-4', type: 'non-functional', text: 'Sub-25ms P95 redirect latency at 14,000+ RPS', checked: false },
-        { id: 'req-5', type: 'non-functional', text: '99.99% read availability & Redis cache hit >= 85%', checked: false },
-        { id: 'req-6', type: 'non-functional', text: 'Zero single points of failure across API & DB', checked: false },
+        {
+          id: 'req-1',
+          type: 'functional',
+          text: 'Create short alias from long URL with custom expiry',
+          checked: true,
+        },
+        {
+          id: 'req-2',
+          type: 'functional',
+          text: 'Redirect 302 lookup in single fast path',
+          checked: true,
+        },
+        {
+          id: 'req-3',
+          type: 'functional',
+          text: 'Track lightweight click analytics asynchronously',
+          checked: false,
+        },
+        {
+          id: 'req-4',
+          type: 'non-functional',
+          text: 'Sub-25ms P95 redirect latency at 14,000+ RPS',
+          checked: false,
+        },
+        {
+          id: 'req-5',
+          type: 'non-functional',
+          text: '99.99% read availability & Redis cache hit >= 85%',
+          checked: false,
+        },
+        {
+          id: 'req-6',
+          type: 'non-functional',
+          text: 'Zero single points of failure across API & DB',
+          checked: false,
+        },
       ];
     }
     if (scenario === 'realtime-chat') {
       return [
-        { id: 'req-1', type: 'functional', text: '1:1 and group real-time message delivery over WSS', checked: true },
-        { id: 'req-2', type: 'functional', text: 'Online/offline user presence & typing heartbeat', checked: true },
-        { id: 'req-3', type: 'functional', text: 'Persist ordered chat history per channel', checked: false },
-        { id: 'req-4', type: 'non-functional', text: 'End-to-end fan-out P95 < 100ms under spike load', checked: false },
-        { id: 'req-5', type: 'non-functional', text: 'No dropped messages during single gateway failover', checked: false },
-        { id: 'req-6', type: 'non-functional', text: 'Horizontal partition scaling by channel_id', checked: false },
+        {
+          id: 'req-1',
+          type: 'functional',
+          text: '1:1 and group real-time message delivery over WSS',
+          checked: true,
+        },
+        {
+          id: 'req-2',
+          type: 'functional',
+          text: 'Online/offline user presence & typing heartbeat',
+          checked: true,
+        },
+        {
+          id: 'req-3',
+          type: 'functional',
+          text: 'Persist ordered chat history per channel',
+          checked: false,
+        },
+        {
+          id: 'req-4',
+          type: 'non-functional',
+          text: 'End-to-end fan-out P95 < 100ms under spike load',
+          checked: false,
+        },
+        {
+          id: 'req-5',
+          type: 'non-functional',
+          text: 'No dropped messages during single gateway failover',
+          checked: false,
+        },
+        {
+          id: 'req-6',
+          type: 'non-functional',
+          text: 'Horizontal partition scaling by channel_id',
+          checked: false,
+        },
       ];
     }
     if (scenario === 'video-streaming') {
       return [
-        { id: 'req-1', type: 'functional', text: 'Creator multipart upload & multi-bitrate HLS transcode', checked: true },
-        { id: 'req-2', type: 'functional', text: 'Adaptive streaming playback with DRM manifest lookup', checked: true },
-        { id: 'req-3', type: 'functional', text: 'Title/channel search index & QoE telemetry tracking', checked: false },
-        { id: 'req-4', type: 'non-functional', text: 'Edge CDN offloads >= 80% of playback bandwidth', checked: false },
-        { id: 'req-5', type: 'non-functional', text: 'Asynchronous queue isolation between ingest & transcode', checked: false },
-        { id: 'req-6', type: 'non-functional', text: 'Durable multi-region media object storage (S3)', checked: false },
+        {
+          id: 'req-1',
+          type: 'functional',
+          text: 'Creator multipart upload & multi-bitrate HLS transcode',
+          checked: true,
+        },
+        {
+          id: 'req-2',
+          type: 'functional',
+          text: 'Adaptive streaming playback with DRM manifest lookup',
+          checked: true,
+        },
+        {
+          id: 'req-3',
+          type: 'functional',
+          text: 'Title/channel search index & QoE telemetry tracking',
+          checked: false,
+        },
+        {
+          id: 'req-4',
+          type: 'non-functional',
+          text: 'Edge CDN offloads >= 80% of playback bandwidth',
+          checked: false,
+        },
+        {
+          id: 'req-5',
+          type: 'non-functional',
+          text: 'Asynchronous queue isolation between ingest & transcode',
+          checked: false,
+        },
+        {
+          id: 'req-6',
+          type: 'non-functional',
+          text: 'Durable multi-region media object storage (S3)',
+          checked: false,
+        },
       ];
     }
     if (scenario === 'ecommerce-platform') {
       return [
-        { id: 'req-1', type: 'functional', text: 'Faceted catalog browsing & SKU search filtering', checked: true },
-        { id: 'req-2', type: 'functional', text: 'Shopping cart + idempotent two-phase checkout', checked: true },
-        { id: 'req-3', type: 'functional', text: 'Async fulfillment, billing & receipt alerts via Kafka', checked: false },
-        { id: 'req-4', type: 'non-functional', text: 'Bot/rate-limit protection during sneaker flash drops', checked: false },
-        { id: 'req-5', type: 'non-functional', text: 'Strong ACID order ledger with zero overselling', checked: false },
-        { id: 'req-6', type: 'non-functional', text: 'Multi-AZ resilience & clear FinOps TCO budget', checked: false },
+        {
+          id: 'req-1',
+          type: 'functional',
+          text: 'Faceted catalog browsing & SKU search filtering',
+          checked: true,
+        },
+        {
+          id: 'req-2',
+          type: 'functional',
+          text: 'Shopping cart + idempotent two-phase checkout',
+          checked: true,
+        },
+        {
+          id: 'req-3',
+          type: 'functional',
+          text: 'Async fulfillment, billing & receipt alerts via Kafka',
+          checked: false,
+        },
+        {
+          id: 'req-4',
+          type: 'non-functional',
+          text: 'Bot/rate-limit protection during sneaker flash drops',
+          checked: false,
+        },
+        {
+          id: 'req-5',
+          type: 'non-functional',
+          text: 'Strong ACID order ledger with zero overselling',
+          checked: false,
+        },
+        {
+          id: 'req-6',
+          type: 'non-functional',
+          text: 'Multi-AZ resilience & clear FinOps TCO budget',
+          checked: false,
+        },
       ];
     }
     if (scenario === 'event-observability') {
       return [
-        { id: 'req-1', type: 'functional', text: 'Ingest high-cardinality OTLP traces, metrics & logs', checked: true },
-        { id: 'req-2', type: 'functional', text: 'Real-time threshold alerting to PagerDuty / Slack', checked: true },
-        { id: 'req-3', type: 'functional', text: 'Sub-second hot search + 365-day cold Parquet archive', checked: false },
-        { id: 'req-4', type: 'non-functional', text: 'Sustain 22,000+ RPS ingestion burst with 0% drop', checked: false },
-        { id: 'req-5', type: 'non-functional', text: 'Tenant sampling/quota protection against noisy orgs', checked: false },
-        { id: 'req-6', type: 'non-functional', text: 'Buffered Kafka shock absorber for storage backpressure', checked: false },
+        {
+          id: 'req-1',
+          type: 'functional',
+          text: 'Ingest high-cardinality OTLP traces, metrics & logs',
+          checked: true,
+        },
+        {
+          id: 'req-2',
+          type: 'functional',
+          text: 'Real-time threshold alerting to PagerDuty / Slack',
+          checked: true,
+        },
+        {
+          id: 'req-3',
+          type: 'functional',
+          text: 'Sub-second hot search + 365-day cold Parquet archive',
+          checked: false,
+        },
+        {
+          id: 'req-4',
+          type: 'non-functional',
+          text: 'Sustain 22,000+ RPS ingestion burst with 0% drop',
+          checked: false,
+        },
+        {
+          id: 'req-5',
+          type: 'non-functional',
+          text: 'Tenant sampling/quota protection against noisy orgs',
+          checked: false,
+        },
+        {
+          id: 'req-6',
+          type: 'non-functional',
+          text: 'Buffered Kafka shock absorber for storage backpressure',
+          checked: false,
+        },
       ];
     }
 
     // Default: Ticket Booking
     return [
-      { id: 'req-1', type: 'functional', text: 'Browse events & interactive venue seat availability', checked: true },
-      { id: 'req-2', type: 'functional', text: 'Acquire 5-min TTL Redis seat hold to block double-booking', checked: true },
-      { id: 'req-3', type: 'functional', text: 'Confirm ACID payment & trigger async ticket PDF/email', checked: false },
-      { id: 'req-4', type: 'non-functional', text: 'Handle 18,000 RPS Flash Sale spike with < 1% errors', checked: false },
-      { id: 'req-5', type: 'non-functional', text: 'Zero SPOF failover across stateless app servers & DB', checked: false },
-      { id: 'req-6', type: 'non-functional', text: 'P95 checkout latency < 100ms under Peak traffic', checked: false },
+      {
+        id: 'req-1',
+        type: 'functional',
+        text: 'Browse events & interactive venue seat availability',
+        checked: true,
+      },
+      {
+        id: 'req-2',
+        type: 'functional',
+        text: 'Acquire 5-min TTL Redis seat hold to block double-booking',
+        checked: true,
+      },
+      {
+        id: 'req-3',
+        type: 'functional',
+        text: 'Confirm ACID payment & trigger async ticket PDF/email',
+        checked: false,
+      },
+      {
+        id: 'req-4',
+        type: 'non-functional',
+        text: 'Handle 18,000 RPS Flash Sale spike with < 1% errors',
+        checked: false,
+      },
+      {
+        id: 'req-5',
+        type: 'non-functional',
+        text: 'Zero SPOF failover across stateless app servers & DB',
+        checked: false,
+      },
+      {
+        id: 'req-6',
+        type: 'non-functional',
+        text: 'P95 checkout latency < 100ms under Peak traffic',
+        checked: false,
+      },
     ];
   }
 

@@ -1,7 +1,9 @@
 import {
+  ApiEndpoint,
   ArchEdge,
   ArchNode,
   CapacityEstimates,
+  DataEntity,
   InfraCostBreakdown,
   PALETTE_CATALOG,
   PortSide,
@@ -135,22 +137,10 @@ function computeDiagramGeometry(
 
     const sPort: PortSide =
       edge.sourcePort ??
-      (Math.abs(dx) >= Math.abs(dy)
-        ? dx >= 0
-          ? 'right'
-          : 'left'
-        : dy >= 0
-          ? 'bottom'
-          : 'top');
+      (Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? 'right' : 'left') : dy >= 0 ? 'bottom' : 'top');
     const tPort: PortSide =
       edge.targetPort ??
-      (Math.abs(dx) >= Math.abs(dy)
-        ? dx >= 0
-          ? 'left'
-          : 'right'
-        : dy >= 0
-          ? 'top'
-          : 'bottom');
+      (Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? 'left' : 'right') : dy >= 0 ? 'top' : 'bottom');
 
     const p1 = getPortCoords(source, sPort, offsetX, offsetY);
     const p2 = getPortCoords(target, tPort, offsetX, offsetY);
@@ -219,8 +209,7 @@ export function buildAnimatedSvg(
   const edgeParts = geom.edges
     .map((item) => {
       const color = edgeColorFor(item.status);
-      const isAsync =
-        item.edge.protocol === 'async-queue' || item.edge.protocol === 'replication';
+      const isAsync = item.edge.protocol === 'async-queue' || item.edge.protocol === 'replication';
       const baseDash =
         item.status === 'congested' || item.status === 'broken'
           ? 'stroke-dasharray="5 4"'
@@ -368,6 +357,8 @@ export function buildBrandedReportHtml(
   capacity: CapacityEstimates,
   costBreakdown?: InfraCostBreakdown,
   roundChecklist?: RoundChecklistItem[],
+  apiEndpoints?: ApiEndpoint[],
+  dataEntities?: DataEntity[],
 ): string {
   const title = escapeXml(branding.projectTitle.trim() || 'System Architecture Report');
   const company = escapeXml(branding.companyName.trim() || 'Open System Design Studio');
@@ -444,6 +435,68 @@ export function buildBrandedReportHtml(
           <table>
             <thead><tr><th>Category</th><th>Monthly Cost</th><th>Share</th></tr></thead>
             <tbody>${costCategoryRows}</tbody>
+          </table>
+        </section>`
+      : '';
+
+  const apiSectionHtml =
+    apiEndpoints && apiEndpoints.length > 0
+      ? `<section class="card">
+          <h2>API Contracts (${apiEndpoints.length})</h2>
+          <table>
+            <thead><tr><th>Endpoint</th><th>Service</th><th>Auth</th><th>Request</th><th>Response</th><th>Errors</th></tr></thead>
+            <tbody>${apiEndpoints
+              .map((endpoint) => {
+                const service = endpoint.serviceId
+                  ? (nodeMap.get(endpoint.serviceId)?.label ?? endpoint.serviceId)
+                  : 'Unassigned';
+                return `<tr>
+                  <td><strong>${escapeXml(endpoint.method)} ${escapeXml(endpoint.path)}</strong><div class="muted">${escapeXml(endpoint.name)}</div></td>
+                  <td>${escapeXml(service)}</td>
+                  <td>${escapeXml(endpoint.auth)}</td>
+                  <td class="shape">${escapeXml(endpoint.request.trim() || '(none)')}</td>
+                  <td class="shape">${escapeXml(endpoint.response.trim() || '(none)')}</td>
+                  <td class="shape">${escapeXml(endpoint.errors.trim() || '(none)')}</td>
+                </tr>`;
+              })
+              .join('\n')}</tbody>
+          </table>
+        </section>`
+      : '';
+
+  const entities = dataEntities ?? [];
+  const entityMap = new Map(entities.map((entity) => [entity.id, entity]));
+  const entityRows = entities
+    .map((entity) => {
+      const relations =
+        entity.relations.length > 0
+          ? entity.relations
+              .map((relation) => {
+                const target =
+                  entityMap.get(relation.targetEntityId)?.name ?? relation.targetEntityId;
+                return `${escapeXml(relation.kind)} → ${escapeXml(target)}${relation.label ? ` (${escapeXml(relation.label)})` : ''}`;
+              })
+              .join('<br>')
+          : '<span class="muted">None</span>';
+      const entityCell = `<td rowspan="${Math.max(1, entity.fields.length)}"><strong>${escapeXml(entity.name.trim() || 'Unnamed entity')}</strong>${entity.description.trim() ? `<div class="muted">${escapeXml(entity.description)}</div>` : ''}<div class="relation-list">${relations}</div></td>`;
+      if (entity.fields.length === 0) {
+        return `<tr>${entityCell}<td colspan="4" class="muted">No fields defined</td></tr>`;
+      }
+      return entity.fields
+        .map(
+          (field, index) =>
+            `<tr>${index === 0 ? entityCell : ''}<td>${escapeXml(field.name.trim() || 'unnamed')}</td><td>${escapeXml(field.type.trim() || 'varchar')}</td><td>${field.isPrimaryKey ? 'PK' : ''}</td><td>${field.isNullable ? 'yes' : 'no'}</td></tr>`,
+        )
+        .join('\n');
+    })
+    .join('\n');
+  const entitySectionHtml =
+    entities.length > 0
+      ? `<section class="card">
+          <h2>Data Entities (${entities.length})</h2>
+          <table>
+            <thead><tr><th>Entity</th><th>Field</th><th>Type</th><th>Key</th><th>Nullable</th></tr></thead>
+            <tbody>${entityRows}</tbody>
           </table>
         </section>`
       : '';
@@ -631,6 +684,22 @@ export function buildBrandedReportHtml(
       color: #6e6e73;
       background: #f8f9fa;
     }
+    .muted {
+      margin-top: 3px;
+      font-size: 11.5px;
+      color: #6e6e73;
+    }
+    .shape {
+      white-space: pre-wrap;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      line-height: 1.4;
+    }
+    .relation-list {
+      margin-top: 6px;
+      font-size: 11.5px;
+      color: #424245;
+    }
     .watermark-overlay {
       position: fixed;
       inset: 0;
@@ -727,6 +796,8 @@ export function buildBrandedReportHtml(
       </table>
     </section>
 
+    ${apiSectionHtml}
+    ${entitySectionHtml}
     ${checklistSectionHtml}
     ${adrSectionHtml}
 
@@ -925,11 +996,7 @@ export async function recordAnimatedWebm(
 
     ctx.fillStyle = textMuted;
     ctx.font = '500 11px -apple-system, BlinkMacSystemFont, sans-serif';
-    ctx.fillText(
-      `${safeCompany}${branding.author ? ` · ${branding.author}` : ''}`,
-      66,
-      46,
-    );
+    ctx.fillText(`${safeCompany}${branding.author ? ` · ${branding.author}` : ''}`, 66, 46);
 
     ctx.fillStyle = telemetry.errorRatePct > 0 ? errColor : okColor;
     ctx.font = '600 12px -apple-system, BlinkMacSystemFont, sans-serif';

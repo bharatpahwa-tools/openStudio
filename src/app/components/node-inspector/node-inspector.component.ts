@@ -1,5 +1,13 @@
 import { Component, computed, inject } from '@angular/core';
-import { EDGE_PROTOCOL_OPTIONS, EdgeProtocol } from '../../models/architecture.models';
+import {
+  EDGE_CONDITION_OPTIONS,
+  EDGE_PROTOCOL_OPTIONS,
+  EdgeCondition,
+  EdgeProtocol,
+  NodeFlowFieldKey,
+  NodeKind,
+  nodeSupportsFlowField,
+} from '../../models/architecture.models';
 import { StudioStore } from '../../state/studio.store';
 import { ServiceIconComponent } from '../service-icon/service-icon.component';
 
@@ -42,6 +50,14 @@ import { ServiceIconComponent } from '../service-icon/service-icon.component';
               <span>Utilization</span>
               <strong>{{ metric.utilizationPct }}% · {{ metric.estimatedLatencyMs }} ms</strong>
             </div>
+            @if (metric.readRps !== undefined) {
+              <div class="stat-row">
+                <span>Read / Write</span>
+                <strong>
+                  {{ metric.readRps.toLocaleString() }} / {{ (metric.writeRps ?? 0).toLocaleString() }} rps
+                </strong>
+              </div>
+            }
             @if (metric.droppedRps > 0) {
               <div class="stat-row danger-row">
                 <span>Dropped</span>
@@ -141,6 +157,125 @@ import { ServiceIconComponent } from '../service-icon/service-icon.component';
                 <option [value]="option">{{ option }}</option>
               }
             </select>
+          </div>
+
+          @let flow = store.resolveNodeFlow(node);
+          <div class="flow-section">
+            <div class="section-head">
+              <span>Traffic Flow</span>
+              <span class="flow-hint">Share of incoming RPS</span>
+            </div>
+
+            <div class="field-row">
+              @if (supportsFlowField(node.kind, 'forwardPercent')) {
+                <div class="field">
+                  <label for="node-forward">Forward %</label>
+                  <input
+                    id="node-forward"
+                    name="forwardPercent"
+                    type="number"
+                    min="0"
+                    max="100"
+                    [value]="flow.forwardPercent"
+                    (input)="onFlowChange(node.id, 'forwardPercent', $event)"
+                  />
+                </div>
+              }
+
+              @if (supportsFlowField(node.kind, 'successPercent')) {
+                <div class="field">
+                  <label for="node-pass">Pass / Success %</label>
+                  <input
+                    id="node-pass"
+                    name="successPercent"
+                    type="number"
+                    min="0"
+                    max="100"
+                    [value]="flow.successPercent"
+                    (input)="onFlowChange(node.id, 'successPercent', $event)"
+                  />
+                </div>
+              }
+            </div>
+
+            @if (
+              supportsFlowField(node.kind, 'asyncPercent') ||
+              supportsFlowField(node.kind, 'storagePercent')
+            ) {
+              <div class="field-row">
+                @if (supportsFlowField(node.kind, 'asyncPercent')) {
+                  <div class="field">
+                    <label for="node-async">Async Fan-out %</label>
+                    <input
+                      id="node-async"
+                      name="asyncPercent"
+                      type="number"
+                      min="0"
+                      max="100"
+                      [value]="flow.asyncPercent"
+                      (input)="onFlowChange(node.id, 'asyncPercent', $event)"
+                    />
+                  </div>
+                }
+
+                @if (supportsFlowField(node.kind, 'storagePercent')) {
+                  <div class="field">
+                    <label for="node-storage">Storage Share %</label>
+                    <input
+                      id="node-storage"
+                      name="storagePercent"
+                      type="number"
+                      min="0"
+                      max="100"
+                      [value]="flow.storagePercent"
+                      (input)="onFlowChange(node.id, 'storagePercent', $event)"
+                    />
+                  </div>
+                }
+              </div>
+            }
+
+            @if (
+              supportsFlowField(node.kind, 'readPercent') ||
+              supportsFlowField(node.kind, 'consumePercent')
+            ) {
+              <div class="field-row">
+                @if (supportsFlowField(node.kind, 'readPercent')) {
+                  <div class="field">
+                    <label for="node-reads">Read %</label>
+                    <input
+                      id="node-reads"
+                      name="readPercent"
+                      type="number"
+                      min="0"
+                      max="100"
+                      [value]="flow.readPercent"
+                      (input)="onFlowChange(node.id, 'readPercent', $event)"
+                    />
+                  </div>
+                }
+
+                @if (supportsFlowField(node.kind, 'consumePercent')) {
+                  <div class="field">
+                    <label for="node-consume">Consumer Drain %</label>
+                    <input
+                      id="node-consume"
+                      name="consumePercent"
+                      type="number"
+                      min="0"
+                      max="100"
+                      [value]="flow.consumePercent"
+                      (input)="onFlowChange(node.id, 'consumePercent', $event)"
+                    />
+                  </div>
+                }
+              </div>
+            }
+
+            <p class="flow-help">
+              Forward controls how much traffic leaves this node. Pass % powers
+              “If pass / If fail” edge branches.
+            </p>
           </div>
 
           @if (node.kind === 'redis' || node.kind === 'cdn') {
@@ -248,6 +383,21 @@ import { ServiceIconComponent } from '../service-icon/service-icon.component';
                 <option [value]="opt.id">{{ opt.label }}</option>
               }
             </select>
+          </div>
+
+          <div class="field">
+            <label for="edge-condition">Branch Condition</label>
+            <select
+              id="edge-condition"
+              name="edgeCondition"
+              [value]="edge.condition ?? 'always'"
+              (change)="onConditionChange(edge.id, $event)"
+            >
+              @for (opt of conditionOptions; track opt.id) {
+                <option [value]="opt.id">{{ opt.label }}</option>
+              }
+            </select>
+            <span class="field-hint">{{ conditionHint(edge.condition) }}</span>
           </div>
 
           <div class="field">
@@ -427,6 +577,40 @@ import { ServiceIconComponent } from '../service-icon/service-icon.component';
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 0.5rem;
+    }
+
+    .flow-section {
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+      padding: 0.625rem;
+      border: 1px solid var(--border-subtle);
+      border-radius: 14px;
+      background: color-mix(in oklab, var(--surface-elevated) 70%, transparent);
+    }
+
+    .section-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 0.5rem;
+      font-size: 0.72rem;
+      font-weight: 650;
+      color: var(--text-primary);
+    }
+
+    .flow-hint {
+      font-size: 0.625rem;
+      font-weight: 500;
+      color: var(--text-muted);
+    }
+
+    .flow-help,
+    .field-hint {
+      margin: 0;
+      font-size: 0.65rem;
+      line-height: 1.4;
+      color: var(--text-muted);
     }
 
     label,
@@ -609,6 +793,7 @@ import { ServiceIconComponent } from '../service-icon/service-icon.component';
 export class NodeInspectorComponent {
   protected readonly store = inject(StudioStore);
   protected readonly protocolOptions = EDGE_PROTOCOL_OPTIONS;
+  protected readonly conditionOptions = EDGE_CONDITION_OPTIONS;
 
   protected readonly roleOptions = computed(() => {
     const node = this.store.selectedNode();
@@ -663,6 +848,22 @@ export class NodeInspectorComponent {
     });
   }
 
+  protected supportsFlowField(kind: NodeKind, field: NodeFlowFieldKey): boolean {
+    return nodeSupportsFlowField(kind, field);
+  }
+
+  protected onFlowChange(
+    nodeId: string,
+    field: NodeFlowFieldKey,
+    event: Event,
+  ): void {
+    this.store.updateNodeFlowField(
+      nodeId,
+      field,
+      Number((event.target as HTMLInputElement).value),
+    );
+  }
+
   protected onCacheHitChange(nodeId: string, event: Event): void {
     this.store.updateNode(nodeId, {
       cacheHitRatio: Number((event.target as HTMLInputElement).value),
@@ -684,6 +885,18 @@ export class NodeInspectorComponent {
   protected onProtocolChange(edgeId: string, event: Event): void {
     const protocol = (event.target as HTMLSelectElement).value as EdgeProtocol;
     this.store.setEdgeProtocol(edgeId, protocol);
+  }
+
+  protected onConditionChange(edgeId: string, event: Event): void {
+    const condition = (event.target as HTMLSelectElement).value as EdgeCondition;
+    this.store.setEdgeCondition(edgeId, condition);
+  }
+
+  protected conditionHint(condition?: EdgeCondition): string {
+    return (
+      EDGE_CONDITION_OPTIONS.find((option) => option.id === (condition ?? 'always'))
+        ?.description ?? ''
+    );
   }
 
   protected onEdgeLabelChange(edgeId: string, event: Event): void {

@@ -162,6 +162,14 @@
 *::before,
 *::after {
   box-sizing: border-box;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+*::-webkit-scrollbar {
+  inline-size: 0;
+  block-size: 0;
+  display: none;
 }
 
 html,
