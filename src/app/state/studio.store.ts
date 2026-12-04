@@ -8,7 +8,10 @@ import {
   ApiMethod,
   ArchEdge,
   ArchNode,
+  ArchZone,
   ArchitectureSnapshot,
+  ZONE_PRESETS,
+  ZoneTone,
   CLOUD_SERVICE_PRESETS,
   CapacityInputs,
   CloudServicePreset,
@@ -118,6 +121,7 @@ export class StudioStore {
   readonly activeScenario = signal<SampleScenarioId>('ticket-booking');
   readonly nodes = signal<ArchNode[]>(this.buildScenarioNodes('ticket-booking'));
   readonly edges = signal<ArchEdge[]>(this.buildScenarioEdges('ticket-booking'));
+  readonly zones = signal<ArchZone[]>([]);
 
   // Multi-session workspace support
   readonly sessions = signal<StudioSession[]>([]);
@@ -129,13 +133,19 @@ export class StudioStore {
 
   readonly branding = signal<ProjectBranding>(this.buildDefaultBranding());
 
-  private readonly pastHistory = signal<{ nodes: ArchNode[]; edges: ArchEdge[] }[]>([]);
-  private readonly futureHistory = signal<{ nodes: ArchNode[]; edges: ArchEdge[] }[]>([]);
+  private readonly pastHistory = signal<
+    { nodes: ArchNode[]; edges: ArchEdge[]; zones: ArchZone[] }[]
+  >([]);
+  private readonly futureHistory = signal<
+    { nodes: ArchNode[]; edges: ArchEdge[]; zones: ArchZone[] }[]
+  >([]);
   readonly canUndo = computed(() => this.pastHistory().length > 0);
   readonly canRedo = computed(() => this.futureHistory().length > 0);
 
   readonly selectedNodeId = signal<string | null>('tb-app');
+  readonly selectedNodeIds = signal<string[]>(['tb-app']);
   readonly selectedEdgeId = signal<string | null>(null);
+  readonly selectedZoneId = signal<string | null>(null);
 
   // Load & traffic simulation state
   readonly loadProfile = signal<LoadProfile>('peak');
@@ -266,6 +276,12 @@ export class StudioStore {
     return id ? (this.nodes().find((n) => n.id === id) ?? null) : null;
   });
 
+  readonly selectedNodes = computed(() => {
+    const ids = new Set(this.selectedNodeIds());
+    if (ids.size === 0) return [];
+    return this.nodes().filter((n) => ids.has(n.id));
+  });
+
   readonly selectedNodeTelemetry = computed(() => {
     const id = this.selectedNodeId();
     return id ? (this.telemetry().nodeMetrics[id] ?? null) : null;
@@ -279,6 +295,11 @@ export class StudioStore {
   readonly selectedEdgeTelemetry = computed(() => {
     const id = this.selectedEdgeId();
     return id ? (this.telemetry().edgeMetrics[id] ?? null) : null;
+  });
+
+  readonly selectedZone = computed(() => {
+    const id = this.selectedZoneId();
+    return id ? (this.zones().find((z) => z.id === id) ?? null) : null;
   });
 
   readonly requestTraceCurrentHop = computed(() => {
@@ -547,6 +568,7 @@ export class StudioStore {
       snapshots: [],
       nodes: [],
       edges: [],
+      zones: [],
       selectedNodeId: null,
       selectedEdgeId: null,
     };
@@ -568,6 +590,7 @@ export class StudioStore {
       })),
       nodes: session.nodes.map((n) => ({ ...n })),
       edges: session.edges.map((e) => ({ ...e })),
+      zones: (session.zones ?? []).map((z) => ({ ...z })),
     };
   }
 
@@ -589,6 +612,7 @@ export class StudioStore {
       })),
       nodes: this.nodes().map((n) => ({ ...n })),
       edges: this.edges().map((e) => ({ ...e })),
+      zones: this.zones().map((z) => ({ ...z })),
       selectedNodeId: this.selectedNodeId(),
       selectedEdgeId: this.selectedEdgeId(),
     };
@@ -614,8 +638,11 @@ export class StudioStore {
     );
     this.nodes.set(workspace.nodes.map((n) => ({ ...n })));
     this.edges.set(workspace.edges.map((e) => ({ ...e })));
+    this.zones.set((workspace.zones ?? []).map((z) => ({ ...z })));
     this.selectedNodeId.set(workspace.selectedNodeId);
+    this.selectedNodeIds.set(workspace.selectedNodeId ? [workspace.selectedNodeId] : []);
     this.selectedEdgeId.set(workspace.selectedEdgeId);
+    this.selectedZoneId.set(null);
     this.pastHistory.set([]);
     this.futureHistory.set([]);
   }
@@ -743,6 +770,7 @@ export class StudioStore {
       snapshots: Array.isArray(session.snapshots) ? session.snapshots : [],
       nodes: Array.isArray(session.nodes) ? session.nodes : [],
       edges: Array.isArray(session.edges) ? session.edges : [],
+      zones: Array.isArray(session.zones) ? session.zones : [],
       createdAt: session.createdAt || now,
       updatedAt: session.updatedAt || now,
       selectedNodeId: session.selectedNodeId ?? null,
@@ -781,6 +809,7 @@ export class StudioStore {
       dataEntities: this.dataEntities(),
       nodes: this.nodes(),
       edges: this.edges(),
+      zones: this.zones(),
     };
     return JSON.stringify(file, null, 2);
   }
@@ -826,6 +855,7 @@ export class StudioStore {
             ...this.normalizeSession(session),
             nodes: this.normalizeImportedNodes(session.nodes),
             edges: this.normalizeImportedEdges(session.edges ?? []),
+            zones: this.normalizeImportedZones(session.zones ?? []),
           }));
         if (importedSessions.length === 0) {
           this.announce('Unable to import project: session file contains no valid nodes.');
@@ -850,12 +880,16 @@ export class StudioStore {
       const importedEdges = this.normalizeImportedEdges(
         Array.isArray(parsed.edges) ? parsed.edges : [],
       );
+      const importedZones = this.normalizeImportedZones(
+        Array.isArray(parsed.zones) ? parsed.zones : [],
+      );
 
       this.stopRequestTrace();
       this.pastHistory.set([]);
       this.futureHistory.set([]);
       this.nodes.set(importedNodes);
       this.edges.set(importedEdges);
+      this.zones.set(importedZones);
       if (typeof parsed.targetRps === 'number' && parsed.targetRps > 0) {
         this.setCustomRps(parsed.targetRps);
       }
@@ -872,8 +906,11 @@ export class StudioStore {
       );
       this.apiEndpoints.set(Array.isArray(parsed.apiEndpoints) ? parsed.apiEndpoints : []);
       this.dataEntities.set(Array.isArray(parsed.dataEntities) ? parsed.dataEntities : []);
-      this.selectedNodeId.set(importedNodes[0]?.id ?? null);
+      const firstId = importedNodes[0]?.id ?? null;
+      this.selectedNodeId.set(firstId);
+      this.selectedNodeIds.set(firstId ? [firstId] : []);
       this.selectedEdgeId.set(null);
+      this.selectedZoneId.set(null);
       this.saveActiveWorkspace();
       this.announce(`Imported project (${importedNodes.length} nodes, ${importedEdges.length} edges).`);
       this.analytics?.track('import_project', {
@@ -981,6 +1018,24 @@ export class StudioStore {
       }));
   }
 
+  private normalizeImportedZones(rawZones: ArchZone[]): ArchZone[] {
+    return rawZones
+      .filter((z) => z && typeof z.id === 'string' && typeof z.label === 'string')
+      .map((z) => ({
+        id: z.id,
+        label: z.label,
+        subtitle: typeof z.subtitle === 'string' ? z.subtitle : undefined,
+        x: Number.isFinite(Number(z.x)) ? Math.max(8, Number(z.x)) : 40,
+        y: Number.isFinite(Number(z.y)) ? Math.max(8, Number(z.y)) : 40,
+        width: Number.isFinite(Number(z.width)) ? Math.max(220, Number(z.width)) : 420,
+        height: Number.isFinite(Number(z.height)) ? Math.max(160, Number(z.height)) : 260,
+        tone:
+          z.tone === 'blue' || z.tone === 'teal' || z.tone === 'amber' || z.tone === 'slate'
+            ? z.tone
+            : 'blue',
+      }));
+  }
+
   buildShareUrl(): string {
     const brandingCopy: ProjectBranding = {
       ...this.branding(),
@@ -1033,6 +1088,7 @@ export class StudioStore {
     const snap = {
       nodes: this.nodes().map((n) => ({ ...n })),
       edges: this.edges().map((e) => ({ ...e })),
+      zones: this.zones().map((z) => ({ ...z })),
     };
     this.pastHistory.update((hist) => [...hist.slice(-39), snap]);
     this.futureHistory.set([]);
@@ -1046,11 +1102,13 @@ export class StudioStore {
     const current = {
       nodes: this.nodes().map((n) => ({ ...n })),
       edges: this.edges().map((e) => ({ ...e })),
+      zones: this.zones().map((z) => ({ ...z })),
     };
     this.pastHistory.set(past.slice(0, -1));
     this.futureHistory.update((fut) => [...fut.slice(-39), current]);
     this.nodes.set(prev.nodes);
     this.edges.set(prev.edges);
+    this.zones.set(prev.zones ?? []);
     this.clearSelection();
     this.announce('Undid last canvas change.');
   }
@@ -1063,11 +1121,13 @@ export class StudioStore {
     const current = {
       nodes: this.nodes().map((n) => ({ ...n })),
       edges: this.edges().map((e) => ({ ...e })),
+      zones: this.zones().map((z) => ({ ...z })),
     };
     this.futureHistory.set(future.slice(0, -1));
     this.pastHistory.update((past) => [...past.slice(-39), current]);
     this.nodes.set(next.nodes);
     this.edges.set(next.edges);
+    this.zones.set(next.zones ?? []);
     this.clearSelection();
     this.announce('Redid canvas change.');
   }
@@ -1825,6 +1885,19 @@ export class StudioStore {
     );
   }
 
+  moveNodesBatch(moves: { id: string; x: number; y: number }[]): void {
+    if (moves.length === 0) return;
+    const byId = new Map(
+      moves.map((m) => [m.id, { x: Math.max(16, Math.round(m.x)), y: Math.max(16, Math.round(m.y)) }]),
+    );
+    this.nodes.update((list) =>
+      list.map((node) => {
+        const pos = byId.get(node.id);
+        return pos ? { ...node, x: pos.x, y: pos.y } : node;
+      }),
+    );
+  }
+
   updateNode(
     id: string,
     patch: Partial<
@@ -2053,27 +2126,233 @@ export class StudioStore {
     this.snapshotForUndo();
     this.nodes.update((list) => list.filter((n) => n.id !== id));
     this.edges.update((list) => list.filter((e) => e.sourceId !== id && e.targetId !== id));
+    this.selectedNodeIds.update((ids) => ids.filter((item) => item !== id));
     if (this.selectedNodeId() === id) {
-      this.selectedNodeId.set(null);
+      this.selectedNodeId.set(this.selectedNodeIds()[0] ?? null);
     }
-    if (target) {
-      this.announce(`Removed ${target.label} and its connected edges.`);
+    this.announce(`Removed ${target.label} and its connected edges.`);
+  }
+
+  removeNodes(ids: string[]): void {
+    const idSet = new Set(ids);
+    const matches = this.nodes().filter((n) => idSet.has(n.id));
+    if (matches.length === 0) return;
+    if (matches.length === 1) {
+      this.removeNode(matches[0].id);
+      return;
     }
+    this.snapshotForUndo();
+    this.nodes.update((list) => list.filter((n) => !idSet.has(n.id)));
+    this.edges.update((list) =>
+      list.filter((e) => !idSet.has(e.sourceId) && !idSet.has(e.targetId)),
+    );
+    this.clearSelection();
+    this.announce(`Removed ${matches.length} selected nodes and connected edges.`);
+  }
+
+  duplicateNodes(ids: string[]): ArchNode[] {
+    const idSet = new Set(ids);
+    const sources = this.nodes().filter((n) => idSet.has(n.id));
+    if (sources.length === 0) return [];
+    if (sources.length === 1) {
+      const single = this.duplicateNode(sources[0].id);
+      return single ? [single] : [];
+    }
+
+    this.snapshotForUndo();
+    const idMap = new Map<string, string>();
+    const clones: ArchNode[] = sources.map((source) => {
+      const newId = this.generateId('node');
+      idMap.set(source.id, newId);
+      return {
+        ...source,
+        id: newId,
+        label: source.label.endsWith('Copy') ? source.label : `${source.label} Copy`,
+        x: source.x + 48,
+        y: source.y + 48,
+      };
+    });
+
+    const internalEdges: ArchEdge[] = this.edges()
+      .filter((e) => idMap.has(e.sourceId) && idMap.has(e.targetId))
+      .map((e) => ({
+        ...e,
+        id: this.generateId('edge'),
+        sourceId: idMap.get(e.sourceId)!,
+        targetId: idMap.get(e.targetId)!,
+      }));
+
+    this.nodes.update((list) => [...list, ...clones]);
+    if (internalEdges.length > 0) {
+      this.edges.update((list) => [...list, ...internalEdges]);
+    }
+    this.setNodeSelection(clones.map((c) => c.id));
+    this.announce(`Duplicated ${clones.length} nodes.`);
+    return clones;
+  }
+
+  alignSelectedNodes(mode: 'left' | 'center-x' | 'top' | 'center-y' | 'distribute-x'): void {
+    const selected = this.selectedNodes();
+    if (selected.length < 2) return;
+    this.snapshotForUndo();
+    const NODE_W = 276;
+    const NODE_H = 116;
+
+    let moves: { id: string; x: number; y: number }[] = [];
+    if (mode === 'left') {
+      const minX = Math.min(...selected.map((n) => n.x));
+      moves = selected.map((n) => ({ id: n.id, x: minX, y: n.y }));
+    } else if (mode === 'center-x') {
+      const avgCenter =
+        selected.reduce((sum, n) => sum + n.x + NODE_W / 2, 0) / selected.length;
+      const targetX = Math.round(avgCenter - NODE_W / 2);
+      moves = selected.map((n) => ({ id: n.id, x: targetX, y: n.y }));
+    } else if (mode === 'top') {
+      const minY = Math.min(...selected.map((n) => n.y));
+      moves = selected.map((n) => ({ id: n.id, x: n.x, y: minY }));
+    } else if (mode === 'center-y') {
+      const avgCenter =
+        selected.reduce((sum, n) => sum + n.y + NODE_H / 2, 0) / selected.length;
+      const targetY = Math.round(avgCenter - NODE_H / 2);
+      moves = selected.map((n) => ({ id: n.id, x: n.x, y: targetY }));
+    } else {
+      const sorted = [...selected].sort((a, b) => a.x - b.x);
+      const minX = sorted[0].x;
+      const maxX = sorted[sorted.length - 1].x;
+      const span = Math.max(NODE_W + 40, maxX - minX);
+      const step = span / (sorted.length - 1);
+      moves = sorted.map((n, idx) => ({ id: n.id, x: minX + idx * step, y: n.y }));
+    }
+
+    this.moveNodesBatch(moves);
+    this.announce(`Aligned ${selected.length} selected nodes.`);
+  }
+
+  isNodeSelected(id: string): boolean {
+    return this.selectedNodeIds().includes(id) || this.selectedNodeId() === id;
   }
 
   selectNode(id: string): void {
     this.selectedEdgeId.set(null);
+    this.selectedZoneId.set(null);
     this.selectedNodeId.set(id);
+    this.selectedNodeIds.set([id]);
+  }
+
+  toggleNodeInSelection(id: string): void {
+    this.selectedEdgeId.set(null);
+    this.selectedZoneId.set(null);
+    const curr = this.selectedNodeIds();
+    const next = curr.includes(id) ? curr.filter((item) => item !== id) : [...curr, id];
+    this.selectedNodeIds.set(next);
+    this.selectedNodeId.set(next.length > 0 ? next[next.length - 1] : null);
+  }
+
+  setNodeSelection(ids: string[]): void {
+    const valid = new Set(this.nodes().map((n) => n.id));
+    const unique = Array.from(new Set(ids.filter((id) => valid.has(id))));
+    this.selectedEdgeId.set(null);
+    this.selectedZoneId.set(null);
+    this.selectedNodeIds.set(unique);
+    this.selectedNodeId.set(unique[0] ?? null);
   }
 
   selectEdge(id: string): void {
     this.selectedNodeId.set(null);
+    this.selectedNodeIds.set([]);
+    this.selectedZoneId.set(null);
     this.selectedEdgeId.set(id);
+  }
+
+  selectZone(id: string): void {
+    this.selectedNodeId.set(null);
+    this.selectedNodeIds.set([]);
+    this.selectedEdgeId.set(null);
+    this.selectedZoneId.set(id);
   }
 
   clearSelection(): void {
     this.selectedNodeId.set(null);
+    this.selectedNodeIds.set([]);
     this.selectedEdgeId.set(null);
+    this.selectedZoneId.set(null);
+  }
+
+  addZone(presetIndex = 0): ArchZone {
+    const preset = ZONE_PRESETS[presetIndex % ZONE_PRESETS.length] ?? ZONE_PRESETS[0];
+    this.snapshotForUndo();
+    const offset = (this.zones().length % 4) * 32;
+    const zone: ArchZone = {
+      id: this.generateId('zone'),
+      label: preset.label,
+      subtitle: preset.subtitle,
+      x: 48 + offset,
+      y: 48 + offset,
+      width: 480,
+      height: 290,
+      tone: preset.tone,
+    };
+    this.zones.update((list) => [...list, zone]);
+    this.selectZone(zone.id);
+    this.announce(`Added zone frame "${zone.label}".`);
+    return zone;
+  }
+
+  wrapSelectionInZone(label = 'Service Zone', tone: ZoneTone = 'teal'): ArchZone | null {
+    const selected = this.selectedNodes();
+    if (selected.length === 0) return null;
+    this.snapshotForUndo();
+    const NODE_W = 276;
+    const NODE_H = 116;
+    const minX = Math.max(12, Math.min(...selected.map((n) => n.x)) - 24);
+    const minY = Math.max(12, Math.min(...selected.map((n) => n.y)) - 44);
+    const maxX = Math.max(...selected.map((n) => n.x + NODE_W)) + 24;
+    const maxY = Math.max(...selected.map((n) => n.y + NODE_H)) + 24;
+
+    const zone: ArchZone = {
+      id: this.generateId('zone'),
+      label,
+      subtitle: `${selected.length} services`,
+      x: Math.round(minX),
+      y: Math.round(minY),
+      width: Math.max(260, Math.round(maxX - minX)),
+      height: Math.max(180, Math.round(maxY - minY)),
+      tone,
+    };
+    this.zones.update((list) => [...list, zone]);
+    this.selectZone(zone.id);
+    this.announce(`Wrapped ${selected.length} nodes inside "${zone.label}".`);
+    return zone;
+  }
+
+  updateZone(
+    id: string,
+    patch: Partial<Pick<ArchZone, 'label' | 'subtitle' | 'x' | 'y' | 'width' | 'height' | 'tone'>>,
+  ): void {
+    this.zones.update((list) =>
+      list.map((zone) => {
+        if (zone.id !== id) return zone;
+        return {
+          ...zone,
+          ...patch,
+          x: patch.x !== undefined ? Math.max(8, Math.round(patch.x)) : zone.x,
+          y: patch.y !== undefined ? Math.max(8, Math.round(patch.y)) : zone.y,
+          width: patch.width !== undefined ? Math.max(220, Math.round(patch.width)) : zone.width,
+          height: patch.height !== undefined ? Math.max(160, Math.round(patch.height)) : zone.height,
+        };
+      }),
+    );
+  }
+
+  removeZone(id: string): void {
+    const target = this.zones().find((z) => z.id === id);
+    if (!target) return;
+    this.snapshotForUndo();
+    this.zones.update((list) => list.filter((z) => z.id !== id));
+    if (this.selectedZoneId() === id) {
+      this.selectedZoneId.set(null);
+    }
+    this.announce(`Removed zone frame "${target.label}".`);
   }
 
   connectNodes(
@@ -2174,12 +2453,16 @@ export class StudioStore {
     const edges = this.buildScenarioEdges(scenario);
     this.nodes.set(nodes);
     this.edges.set(edges);
+    this.zones.set([]);
     this.roundChecklist.set([]);
     this.apiEndpoints.set(this.buildScenarioApiEndpoints(scenario));
     this.dataEntities.set(this.buildScenarioDataEntities(scenario));
     this.roundActivePhase.set(0);
-    this.selectedNodeId.set(nodes[2]?.id ?? nodes[0]?.id ?? null);
+    const defaultId = nodes[2]?.id ?? nodes[0]?.id ?? null;
+    this.selectedNodeId.set(defaultId);
+    this.selectedNodeIds.set(defaultId ? [defaultId] : []);
     this.selectedEdgeId.set(null);
+    this.selectedZoneId.set(null);
 
     if (scenario === 'ticket-booking') {
       this.setLoadProfile('peak');
@@ -2199,12 +2482,13 @@ export class StudioStore {
   }
 
   clearCanvas(): void {
-    if (this.nodes().length > 0 || this.edges().length > 0) {
+    if (this.nodes().length > 0 || this.edges().length > 0 || this.zones().length > 0) {
       this.snapshotForUndo();
     }
     this.stopRequestTrace();
     this.nodes.set([]);
     this.edges.set([]);
+    this.zones.set([]);
     this.clearSelection();
     this.announce('Cleared canvas.');
   }

@@ -344,6 +344,43 @@ textarea {
   color: var(--status-err);
 }
 
+.btn-tonal-act {
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+}
+
+.btn-tonal-act:hover {
+  background: var(--surface-hover);
+}
+
+.align-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.375rem;
+}
+
+.align-btn {
+  font: inherit;
+  font-size: 0.71875rem;
+  font-weight: 600;
+  padding: 0.35rem 0.5rem;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-elevated);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.align-btn:hover {
+  background: var(--surface-hover);
+  border-color: var(--accent);
+}
+
+.align-wide {
+  grid-column: span 2;
+}
+
 .summary-grid {
   margin: 0;
   display: grid;

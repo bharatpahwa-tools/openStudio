@@ -11,6 +11,8 @@ import {
   MAX_INJECTED_LATENCY_MS,
   NodeFlowFieldKey,
   NodeKind,
+  ZONE_PRESETS,
+  ZoneTone,
   nodeSupportsFlowField,
 } from '../../models/architecture.models';
 import { StudioStore } from '../../state/studio.store';
@@ -29,6 +31,24 @@ export class NodeInspectorComponent {
   protected readonly conditionOptions = EDGE_CONDITION_OPTIONS;
   protected readonly multiplierPresets = EDGE_MULTIPLIER_PRESETS;
   protected readonly chaosLatencyPresets = CHAOS_LATENCY_PRESETS;
+  protected readonly zoneTones: { id: ZoneTone; label: string }[] = [
+    { id: 'blue', label: 'Blue' },
+    { id: 'teal', label: 'Teal' },
+    { id: 'amber', label: 'Amber' },
+    { id: 'slate', label: 'Slate' },
+  ];
+  protected readonly zonePresets = ZONE_PRESETS;
+
+  protected readonly multiSelectStats = computed(() => {
+    const selected = this.store.selectedNodes();
+    const metrics = this.store.telemetry().nodeMetrics;
+    const totalCapacity = selected.reduce(
+      (sum, n) => sum + (metrics[n.id]?.maxCapacityRps ?? n.replicas * n.capacityPerReplica),
+      0,
+    );
+    const totalReplicas = selected.reduce((sum, n) => sum + n.replicas, 0);
+    return { count: selected.length, totalCapacity, totalReplicas };
+  });
   protected readonly maxAmplification = MAX_AMPLIFICATION_PERCENT;
   protected readonly maxEdgeMultiplier = MAX_EDGE_MULTIPLIER;
   protected readonly maxInjectedLatency = MAX_INJECTED_LATENCY_MS;
@@ -157,5 +177,21 @@ export class NodeInspectorComponent {
     const parsed = Number(raw);
     if (!Number.isFinite(parsed)) return;
     this.store.setNodeInjectedLatency(nodeId, parsed);
+  }
+
+  protected onZoneLabelChange(zoneId: string, event: Event): void {
+    this.store.updateZone(zoneId, { label: (event.target as HTMLInputElement).value });
+  }
+
+  protected onZoneSubtitleChange(zoneId: string, event: Event): void {
+    this.store.updateZone(zoneId, { subtitle: (event.target as HTMLInputElement).value });
+  }
+
+  protected onZoneWidthChange(zoneId: string, event: Event): void {
+    this.store.updateZone(zoneId, { width: Number((event.target as HTMLInputElement).value) });
+  }
+
+  protected onZoneHeightChange(zoneId: string, event: Event): void {
+    this.store.updateZone(zoneId, { height: Number((event.target as HTMLInputElement).value) });
   }
 }

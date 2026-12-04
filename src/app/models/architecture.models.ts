@@ -380,6 +380,26 @@ export interface RoundChecklistItem {
   checked: boolean;
 }
 
+export type ZoneTone = 'blue' | 'teal' | 'amber' | 'slate';
+
+export interface ArchZone {
+  id: string;
+  label: string;
+  subtitle?: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  tone: ZoneTone;
+}
+
+export const ZONE_PRESETS: { label: string; subtitle: string; tone: ZoneTone }[] = [
+  { label: 'Public Edge', subtitle: 'CDN · WAF · Ingress LB', tone: 'blue' },
+  { label: 'Core Services', subtitle: 'Stateless App Tier', tone: 'teal' },
+  { label: 'Data Layer', subtitle: 'Cache · SQL · Storage', tone: 'amber' },
+  { label: 'VPC / Private Subnet', subtitle: 'Internal Service Mesh', tone: 'slate' },
+];
+
 export interface SavedProjectFile {
   version: 1;
   savedAt: string;
@@ -391,6 +411,7 @@ export interface SavedProjectFile {
   dataEntities?: DataEntity[];
   nodes: ArchNode[];
   edges: ArchEdge[];
+  zones?: ArchZone[];
 }
 
 export interface StudioSessionWorkspace {
@@ -406,6 +427,7 @@ export interface StudioSessionWorkspace {
   snapshots: ArchitectureSnapshot[];
   nodes: ArchNode[];
   edges: ArchEdge[];
+  zones?: ArchZone[];
   selectedNodeId: string | null;
   selectedEdgeId: string | null;
 }

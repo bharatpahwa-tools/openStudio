@@ -11,6 +11,7 @@ import {
 import {
   PALETTE_CATALOG,
   SampleScenarioId,
+  ZONE_PRESETS,
 } from '../../models/architecture.models';
 import { GLOSSARY_TERMS } from '../../models/glossary.data';
 import { StudioStore } from '../../state/studio.store';
@@ -76,6 +77,15 @@ export class CommandPaletteComponent {
         badge: 'Canvas',
         keywords: 'auto layout tidy organize arrange',
         run: () => this.store.autoLayoutCanvas(),
+      },
+      {
+        id: 'act-zone-add',
+        group: 'Actions',
+        title: 'Add Zone / VPC Frame',
+        subtitle: 'Create a labeled architectural boundary behind nodes',
+        badge: 'Zone',
+        keywords: 'zone vpc subnet boundary frame container',
+        run: () => this.store.addZone(0),
       },
       {
         id: 'act-charts',
@@ -161,6 +171,18 @@ export class CommandPaletteComponent {
       },
     ];
 
+    if (this.store.selectedNodeIds().length > 1) {
+      items.unshift({
+        id: 'act-wrap-zone',
+        group: 'Actions',
+        title: `Wrap ${this.store.selectedNodeIds().length} Selected Nodes in Zone`,
+        subtitle: 'Frame current multi-selection inside an architectural zone',
+        badge: 'Zone',
+        keywords: 'wrap zone group multi select selection',
+        run: () => this.store.wrapSelectionInZone(),
+      });
+    }
+
     if (this.store.activeChaosCount() > 0) {
       items.unshift({
         id: 'act-reset-chaos',
@@ -225,6 +247,19 @@ export class CommandPaletteComponent {
         badge: edge.isCut ? 'Heal' : 'Cut',
         keywords: `cut wire edge partition link reconnect ${src} ${dst} ${edge.label}`,
         run: () => this.store.toggleEdgeCut(edge.id),
+      });
+    }
+
+    for (let zIdx = 0; zIdx < ZONE_PRESETS.length; zIdx += 1) {
+      const zp = ZONE_PRESETS[zIdx];
+      items.push({
+        id: `zone-preset-${zIdx}`,
+        group: 'Add Component',
+        title: `Add Zone: ${zp.label}`,
+        subtitle: `${zp.subtitle} · Architectural VPC boundary frame`,
+        badge: 'Zone',
+        keywords: `zone vpc boundary frame ${zp.label} ${zp.subtitle}`,
+        run: () => this.store.addZone(zIdx),
       });
     }
 

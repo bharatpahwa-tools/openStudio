@@ -853,4 +853,42 @@ describe('StudioStore', () => {
       baseline.nodeMetrics['tb-app'].maxCapacityRps,
     );
   });
+
+  it('supports multi-select batch duplicate/align/delete and Architectural Zone frames', () => {
+    const startNodes = store.nodes().length;
+    const startEdges = store.edges().length;
+
+    store.setNodeSelection(['tb-lb', 'tb-app']);
+    expect(store.selectedNodes().length).toBe(2);
+
+    const wrapped = store.wrapSelectionInZone('Core Tier', 'teal');
+    expect(wrapped).toBeTruthy();
+    expect(store.zones().length).toBe(1);
+    expect(store.selectedZoneId()).toBe(wrapped!.id);
+
+    // Export & re-import preserves zones cleanly
+    const json = store.exportProjectJson();
+    store.clearCanvas();
+    expect(store.zones().length).toBe(0);
+    expect(store.importProjectJson(json)).toBe(true);
+    expect(store.zones().length).toBe(1);
+    expect(store.zones()[0].label).toBe('Core Tier');
+
+    // Group duplicate clones both selected nodes and internal connecting edge
+    store.setNodeSelection(['tb-lb', 'tb-app']);
+    const clones = store.duplicateNodes(['tb-lb', 'tb-app']);
+    expect(clones.length).toBe(2);
+    expect(store.nodes().length).toBe(startNodes + 2);
+    expect(store.edges().length).toBe(startEdges + 1);
+
+    // Alignment sets shared X coordinate cleanly
+    store.alignSelectedNodes('left');
+    const aligned = store.selectedNodes();
+    expect(aligned[0].x).toBe(aligned[1].x);
+
+    // Batch remove cleans up both cloned nodes
+    store.removeNodes(clones.map((c) => c.id));
+    expect(store.nodes().length).toBe(startNodes);
+    expect(store.edges().length).toBe(startEdges);
+  });
 });

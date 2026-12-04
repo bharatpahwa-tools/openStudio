@@ -748,6 +748,136 @@
   color: #ffffff;
 }
 
+/* Architectural Zone / VPC Frames */
+.arch-zone {
+  position: absolute;
+  border-radius: 22px;
+  border: 1.5px dashed var(--zone-border, color-mix(in oklab, var(--accent) 42%, transparent));
+  background: var(--zone-bg, color-mix(in oklab, var(--accent) 5%, transparent));
+  pointer-events: none;
+  z-index: 1;
+}
+
+.arch-zone.tone-blue {
+  --zone-accent: #2563eb;
+  --zone-border: rgb(37 99 235 / 0.42);
+  --zone-bg: rgb(37 99 235 / 0.05);
+}
+
+.arch-zone.tone-teal {
+  --zone-accent: #0d9488;
+  --zone-border: rgb(13 148 136 / 0.44);
+  --zone-bg: rgb(13 148 136 / 0.05);
+}
+
+.arch-zone.tone-amber {
+  --zone-accent: #d97706;
+  --zone-border: rgb(217 119 6 / 0.44);
+  --zone-bg: rgb(217 119 6 / 0.05);
+}
+
+.arch-zone.tone-slate {
+  --zone-accent: var(--text-secondary);
+  --zone-border: var(--border-strong);
+  --zone-bg: color-mix(in oklab, var(--surface-elevated) 40%, transparent);
+}
+
+.arch-zone.selected {
+  border-style: solid;
+  border-width: 2px;
+  border-color: var(--zone-accent);
+}
+
+.zone-header-pill {
+  position: absolute;
+  inset-block-start: 10px;
+  inset-inline-start: 12px;
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.22rem 0.625rem;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--zone-border);
+  background:
+    var(--glass-pill-bg) padding-box,
+    var(--glass-rim) border-box;
+  backdrop-filter: blur(16px) saturate(180%);
+  -webkit-backdrop-filter: blur(16px) saturate(180%);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.6875rem;
+  font-weight: 650;
+  cursor: grab;
+}
+
+.zone-header-pill:active {
+  cursor: grabbing;
+}
+
+.zone-dot {
+  inline-size: 7px;
+  block-size: 7px;
+  border-radius: 50%;
+  background: var(--zone-accent);
+}
+
+.zone-sub {
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.zone-count {
+  padding: 0.05rem 0.35rem;
+  border-radius: var(--radius-pill);
+  background: var(--surface-elevated);
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  color: var(--text-secondary);
+}
+
+.zone-resize-handle {
+  position: absolute;
+  inset-block-end: 6px;
+  inset-inline-end: 6px;
+  inline-size: 16px;
+  block-size: 16px;
+  border-radius: 4px;
+  border: none;
+  border-right: 2.5px solid var(--zone-border);
+  border-bottom: 2.5px solid var(--zone-border);
+  background: transparent;
+  pointer-events: auto;
+  cursor: nwse-resize;
+}
+
+.snap-guide {
+  position: absolute;
+  pointer-events: none;
+  z-index: 35;
+}
+
+.snap-guide-v {
+  inset-block: 0;
+  inline-size: 1px;
+  border-inline-start: 1.5px dashed var(--accent);
+}
+
+.snap-guide-h {
+  inset-inline: 0;
+  block-size: 1px;
+  border-block-start: 1.5px dashed var(--accent);
+}
+
+.marquee-box {
+  position: absolute;
+  pointer-events: none;
+  z-index: 38;
+  border-radius: 10px;
+  border: 1.5px solid var(--accent);
+  background: color-mix(in oklab, var(--accent) 12%, transparent);
+}
+
 .arch-node.snap-target {
   border-width: 2px;
   background:

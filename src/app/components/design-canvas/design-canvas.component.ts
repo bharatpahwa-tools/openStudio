@@ -13,6 +13,7 @@ import {
 import {
   ArchEdge,
   ArchNode,
+  ArchZone,
   EdgeCondition,
   EdgeTelemetry,
   LoadProfile,
@@ -26,11 +27,37 @@ import { formatCompactRps } from '../../utils/format.utils';
 import { ServiceIconComponent } from '../service-icon/service-icon.component';
 
 interface NodeDragSession {
-  nodeId: string;
+  anchorNodeId: string;
   pointerId: number;
   offsetX: number;
   offsetY: number;
+  anchorStartX: number;
+  anchorStartY: number;
+  initialPositions: Map<string, { x: number; y: number }>;
   handleEl: HTMLElement;
+  hasMoved: boolean;
+}
+
+interface ZoneDragSession {
+  zoneId: string;
+  mode: 'move' | 'resize';
+  pointerId: number;
+  startStageX: number;
+  startStageY: number;
+  initialZone: { x: number; y: number; width: number; height: number };
+  containedNodeStarts: Map<string, { x: number; y: number }>;
+  handleEl: HTMLElement;
+}
+
+interface MarqueeDraft {
+  pointerId: number;
+  startX: number;
+  startY: number;
+  currentX: number;
+  currentY: number;
+  additive: boolean;
+  baseSelection: string[];
+  hasMoved: boolean;
 }
 
 interface WireDraft {
@@ -99,6 +126,10 @@ export class DesignCanvasComponent {
   ];
 
   private nodeDragSession: NodeDragSession | null = null;
+  private zoneDragSession: ZoneDragSession | null = null;
+  private marqueeDraft = signal<MarqueeDraft | null>(null);
+  private suppressNextCanvasClick = false;
+  private suppressNextNodeClick = false;
   private panSession: {
     pointerId: number;
     startX: number;
@@ -113,6 +144,22 @@ export class DesignCanvasComponent {
   protected readonly draggingNodeId = signal<string | null>(null);
   protected readonly hoveredNodeId = signal<string | null>(null);
   protected readonly wireDraft = signal<WireDraft | null>(null);
+  protected readonly alignmentGuides = signal<{ vertical: number[]; horizontal: number[] }>({
+    vertical: [],
+    horizontal: [],
+  });
+  protected readonly marqueeBox = computed(() => {
+    const draft = this.marqueeDraft();
+    if (!draft || !draft.hasMoved) return null;
+    const left = Math.min(draft.startX, draft.currentX);
+    const top = Math.min(draft.startY, draft.currentY);
+    return {
+      left,
+      top,
+      width: Math.abs(draft.currentX - draft.startX),
+      height: Math.abs(draft.currentY - draft.startY),
+    };
+  });
   protected readonly hoveredConnectedNodeIds = computed(() => {
     const targetId = this.hoveredNodeId();
     const set = new Set<string>();
@@ -301,22 +348,34 @@ export class DesignCanvasComponent {
       return;
     }
     if (mod && event.key.toLowerCase() === 'd') {
+      const selIds = this.store.selectedNodeIds();
       const selNode = this.store.selectedNodeId();
-      if (selNode) {
+      if (selIds.length > 1) {
+        event.preventDefault();
+        this.store.duplicateNodes(selIds);
+      } else if (selNode) {
         event.preventDefault();
         this.store.duplicateNode(selNode);
       }
       return;
     }
     if (event.key === 'Delete' || event.key === 'Backspace') {
+      const selIds = this.store.selectedNodeIds();
       const selNode = this.store.selectedNodeId();
       const selEdge = this.store.selectedEdgeId();
-      if (selNode) {
+      const selZone = this.store.selectedZoneId();
+      if (selIds.length > 1) {
+        event.preventDefault();
+        this.store.removeNodes(selIds);
+      } else if (selNode) {
         event.preventDefault();
         this.store.removeNode(selNode);
       } else if (selEdge) {
         event.preventDefault();
         this.store.removeEdge(selEdge);
+      } else if (selZone) {
+        event.preventDefault();
+        this.store.removeZone(selZone);
       }
       return;
     }
@@ -463,6 +522,10 @@ export class DesignCanvasComponent {
   }
 
   protected onCanvasClick(event: MouseEvent): void {
+    if (this.suppressNextCanvasClick) {
+      this.suppressNextCanvasClick = false;
+      return;
+    }
     this.spliceEdgeId.set(null);
     const surface = this.canvasSurface()?.nativeElement;
     if (
@@ -472,6 +535,14 @@ export class DesignCanvasComponent {
       this.store.clearSelection();
       this.wireDraft.set(null);
     }
+  }
+
+  protected zoneNodeCount(zone: ArchZone): number {
+    return this.store.nodes().filter((n) => {
+      const cx = n.x + NODE_WIDTH / 2;
+      const cy = n.y + NODE_HEIGHT / 2;
+      return cx >= zone.x && cx <= zone.x + zone.width && cy >= zone.y && cy <= zone.y + zone.height;
+    }).length;
   }
 
   protected onSurfaceScroll(): void {
@@ -488,24 +559,40 @@ export class DesignCanvasComponent {
   protected onSurfacePointerDown(event: PointerEvent): void {
     const surface = this.canvasSurface()?.nativeElement;
     if (!surface) return;
+    const isBgTarget =
+      event.target === surface ||
+      (event.target as HTMLElement)?.classList.contains('canvas-stage');
     const isMiddle = event.button === 1;
-    const isSpaceBg =
-      this.isSpaceHeld() &&
-      event.button === 0 &&
-      (event.target === surface ||
-        (event.target as HTMLElement)?.classList.contains('canvas-stage'));
+    const isSpaceBg = this.isSpaceHeld() && event.button === 0 && isBgTarget;
 
-    if (!isMiddle && !isSpaceBg) return;
-    event.preventDefault();
-    this.panSession = {
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startY: event.clientY,
-      scrollLeft: surface.scrollLeft,
-      scrollTop: surface.scrollTop,
-    };
-    this.isPanning.set(true);
-    surface.setPointerCapture?.(event.pointerId);
+    if (isMiddle || isSpaceBg) {
+      event.preventDefault();
+      this.panSession = {
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        scrollLeft: surface.scrollLeft,
+        scrollTop: surface.scrollTop,
+      };
+      this.isPanning.set(true);
+      surface.setPointerCapture?.(event.pointerId);
+      return;
+    }
+
+    if (event.button === 0 && isBgTarget) {
+      const coords = this.toStageCoords(event.clientX, event.clientY);
+      this.marqueeDraft.set({
+        pointerId: event.pointerId,
+        startX: coords.x,
+        startY: coords.y,
+        currentX: coords.x,
+        currentY: coords.y,
+        additive: event.shiftKey,
+        baseSelection: event.shiftKey ? [...this.store.selectedNodeIds()] : [],
+        hasMoved: false,
+      });
+      surface.setPointerCapture?.(event.pointerId);
+    }
   }
 
   protected onMinimapClick(event: MouseEvent): void {
@@ -625,6 +712,23 @@ export class DesignCanvasComponent {
       return;
     }
 
+    const marquee = this.marqueeDraft();
+    if (marquee && marquee.pointerId === event.pointerId) {
+      const coords = this.toStageCoords(event.clientX, event.clientY);
+      const dist = Math.hypot(coords.x - marquee.startX, coords.y - marquee.startY);
+      const hasMoved = marquee.hasMoved || dist > 5;
+      this.marqueeDraft.set({
+        ...marquee,
+        currentX: coords.x,
+        currentY: coords.y,
+        hasMoved,
+      });
+      if (hasMoved) {
+        this.applyMarqueeSelection(marquee.startX, marquee.startY, coords.x, coords.y, marquee);
+      }
+      return;
+    }
+
     const draft = this.wireDraft();
     if (!draft) return;
 
@@ -646,6 +750,15 @@ export class DesignCanvasComponent {
     if (this.panSession && this.panSession.pointerId === event.pointerId) {
       this.panSession = null;
       this.isPanning.set(false);
+      return;
+    }
+
+    const marquee = this.marqueeDraft();
+    if (marquee && marquee.pointerId === event.pointerId) {
+      if (marquee.hasMoved) {
+        this.suppressNextCanvasClick = true;
+      }
+      this.marqueeDraft.set(null);
       return;
     }
 
@@ -677,6 +790,14 @@ export class DesignCanvasComponent {
       this.wireDraft.set(null);
       return;
     }
+    if (this.suppressNextNodeClick) {
+      this.suppressNextNodeClick = false;
+      return;
+    }
+    if (event.shiftKey) {
+      this.store.toggleNodeInSelection(node.id);
+      return;
+    }
     this.store.selectNode(node.id);
   }
 
@@ -705,55 +826,265 @@ export class DesignCanvasComponent {
     const handleEl = event.currentTarget as HTMLElement;
     const coords = this.toStageCoords(event.clientX, event.clientY);
 
+    if (!event.shiftKey && !this.store.isNodeSelected(node.id)) {
+      this.store.selectNode(node.id);
+    }
+
+    const movingIds = this.store.isNodeSelected(node.id)
+      ? this.store.selectedNodeIds()
+      : [node.id];
+    const initialPositions = new Map<string, { x: number; y: number }>();
+    for (const item of this.store.nodes()) {
+      if (movingIds.includes(item.id)) {
+        initialPositions.set(item.id, { x: item.x, y: item.y });
+      }
+    }
+
     this.nodeDragSession = {
-      nodeId: node.id,
+      anchorNodeId: node.id,
       pointerId: event.pointerId,
       offsetX: coords.x - node.x,
       offsetY: coords.y - node.y,
+      anchorStartX: node.x,
+      anchorStartY: node.y,
+      initialPositions,
       handleEl,
+      hasMoved: false,
     };
+    this.suppressNextNodeClick = false;
     this.draggingNodeId.set(node.id);
-    this.store.selectNode(node.id);
-    handleEl.setPointerCapture(event.pointerId);
+    handleEl.setPointerCapture?.(event.pointerId);
   }
 
   protected onNodePointerMove(event: PointerEvent): void {
     if (!this.nodeDragSession || this.nodeDragSession.pointerId !== event.pointerId) return;
-    if (!this.nodeDragSession.handleEl.hasPointerCapture(event.pointerId)) return;
+    if (
+      typeof this.nodeDragSession.handleEl.hasPointerCapture === 'function' &&
+      !this.nodeDragSession.handleEl.hasPointerCapture(event.pointerId)
+    ) {
+      return;
+    }
 
     const coords = this.toStageCoords(event.clientX, event.clientY);
-    this.store.moveNode(
-      this.nodeDragSession.nodeId,
-      coords.x - this.nodeDragSession.offsetX,
-      coords.y - this.nodeDragSession.offsetY,
-    );
+    const rawX = Math.max(16, coords.x - this.nodeDragSession.offsetX);
+    const rawY = Math.max(16, coords.y - this.nodeDragSession.offsetY);
+
+    let targetX = rawX;
+    let targetY = rawY;
+    const vGuides: number[] = [];
+    const hGuides: number[] = [];
+
+    if (!event.altKey) {
+      const snap = this.computeAlignmentSnap(rawX, rawY, this.nodeDragSession.initialPositions);
+      targetX = snap.x;
+      targetY = snap.y;
+      vGuides.push(...snap.vertical);
+      hGuides.push(...snap.horizontal);
+    }
+
+    const dx = targetX - this.nodeDragSession.anchorStartX;
+    const dy = targetY - this.nodeDragSession.anchorStartY;
+    if (Math.hypot(dx, dy) > 3) {
+      this.nodeDragSession.hasMoved = true;
+      this.suppressNextNodeClick = true;
+    }
+
+    const moves: { id: string; x: number; y: number }[] = [];
+    for (const [id, startPos] of this.nodeDragSession.initialPositions.entries()) {
+      moves.push({ id, x: startPos.x + dx, y: startPos.y + dy });
+    }
+    this.store.moveNodesBatch(moves);
+    this.alignmentGuides.set({ vertical: vGuides, horizontal: hGuides });
   }
 
   protected onNodeLostCapture(): void {
     this.nodeDragSession = null;
     this.draggingNodeId.set(null);
+    this.alignmentGuides.set({ vertical: [], horizontal: [] });
+  }
+
+  protected onZonePointerDown(
+    event: PointerEvent,
+    zone: ArchZone,
+    mode: 'move' | 'resize',
+  ): void {
+    if (event.button !== 0 || this.isSpaceHeld()) return;
+    event.stopPropagation();
+    this.store.snapshotForUndo();
+    this.store.selectZone(zone.id);
+    const coords = this.toStageCoords(event.clientX, event.clientY);
+    const handleEl = event.currentTarget as HTMLElement;
+
+    const containedNodeStarts = new Map<string, { x: number; y: number }>();
+    if (mode === 'move' && !event.shiftKey) {
+      for (const n of this.store.nodes()) {
+        const cx = n.x + NODE_WIDTH / 2;
+        const cy = n.y + NODE_HEIGHT / 2;
+        if (cx >= zone.x && cx <= zone.x + zone.width && cy >= zone.y && cy <= zone.y + zone.height) {
+          containedNodeStarts.set(n.id, { x: n.x, y: n.y });
+        }
+      }
+    }
+
+    this.zoneDragSession = {
+      zoneId: zone.id,
+      mode,
+      pointerId: event.pointerId,
+      startStageX: coords.x,
+      startStageY: coords.y,
+      initialZone: { x: zone.x, y: zone.y, width: zone.width, height: zone.height },
+      containedNodeStarts,
+      handleEl,
+    };
+    handleEl.setPointerCapture?.(event.pointerId);
+  }
+
+  protected onZonePointerMove(event: PointerEvent): void {
+    const session = this.zoneDragSession;
+    if (!session || session.pointerId !== event.pointerId) return;
+    const coords = this.toStageCoords(event.clientX, event.clientY);
+    const dx = coords.x - session.startStageX;
+    const dy = coords.y - session.startStageY;
+
+    if (session.mode === 'resize') {
+      this.store.updateZone(session.zoneId, {
+        width: session.initialZone.width + dx,
+        height: session.initialZone.height + dy,
+      });
+      return;
+    }
+
+    const nextZoneX = Math.max(8, Math.round(session.initialZone.x + dx));
+    const nextZoneY = Math.max(8, Math.round(session.initialZone.y + dy));
+    const appliedDx = nextZoneX - session.initialZone.x;
+    const appliedDy = nextZoneY - session.initialZone.y;
+    this.store.updateZone(session.zoneId, { x: nextZoneX, y: nextZoneY });
+
+    if (session.containedNodeStarts.size > 0) {
+      const moves: { id: string; x: number; y: number }[] = [];
+      for (const [id, pos] of session.containedNodeStarts.entries()) {
+        moves.push({ id, x: pos.x + appliedDx, y: pos.y + appliedDy });
+      }
+      this.store.moveNodesBatch(moves);
+    }
+  }
+
+  protected onZoneLostCapture(): void {
+    this.zoneDragSession = null;
   }
 
   protected onHandleKeyDown(event: KeyboardEvent, node: ArchNode): void {
     const step = event.shiftKey ? 40 : 16;
+    let dx = 0;
+    let dy = 0;
     switch (event.key) {
       case 'ArrowLeft':
-        event.preventDefault();
-        this.store.moveNode(node.id, node.x - step, node.y);
+        dx = -step;
         break;
       case 'ArrowRight':
-        event.preventDefault();
-        this.store.moveNode(node.id, node.x + step, node.y);
+        dx = step;
         break;
       case 'ArrowUp':
-        event.preventDefault();
-        this.store.moveNode(node.id, node.x, node.y - step);
+        dy = -step;
         break;
       case 'ArrowDown':
-        event.preventDefault();
-        this.store.moveNode(node.id, node.x, node.y + step);
+        dy = step;
         break;
+      default:
+        return;
     }
+    event.preventDefault();
+    const selIds = this.store.isNodeSelected(node.id) ? this.store.selectedNodeIds() : [node.id];
+    const moves = this.store
+      .nodes()
+      .filter((n) => selIds.includes(n.id))
+      .map((n) => ({ id: n.id, x: n.x + dx, y: n.y + dy }));
+    this.store.moveNodesBatch(moves);
+  }
+
+  private applyMarqueeSelection(
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+    draft: MarqueeDraft,
+  ): void {
+    const left = Math.min(x1, x2);
+    const right = Math.max(x1, x2);
+    const top = Math.min(y1, y2);
+    const bottom = Math.max(y1, y2);
+    const hits = this.store
+      .nodes()
+      .filter(
+        (n) =>
+          n.x < right &&
+          n.x + NODE_WIDTH > left &&
+          n.y < bottom &&
+          n.y + NODE_HEIGHT > top,
+      )
+      .map((n) => n.id);
+    const next = draft.additive ? [...draft.baseSelection, ...hits] : hits;
+    this.store.setNodeSelection(next);
+  }
+
+  private computeAlignmentSnap(
+    rawX: number,
+    rawY: number,
+    movingNodes: Map<string, { x: number; y: number }>,
+  ): { x: number; y: number; vertical: number[]; horizontal: number[] } {
+    const SNAP_THRESHOLD = 8;
+    let bestDx = Infinity;
+    let bestDy = Infinity;
+    let snapX = rawX;
+    let snapY = rawY;
+    let guideX: number | null = null;
+    let guideY: number | null = null;
+
+    const candidateX = [
+      { edge: rawX, offset: 0 },
+      { edge: rawX + NODE_WIDTH / 2, offset: NODE_WIDTH / 2 },
+      { edge: rawX + NODE_WIDTH, offset: NODE_WIDTH },
+    ];
+    const candidateY = [
+      { edge: rawY, offset: 0 },
+      { edge: rawY + NODE_HEIGHT / 2, offset: NODE_HEIGHT / 2 },
+      { edge: rawY + NODE_HEIGHT, offset: NODE_HEIGHT },
+    ];
+
+    for (const other of this.store.nodes()) {
+      if (movingNodes.has(other.id)) continue;
+
+      const otherXs = [other.x, other.x + NODE_WIDTH / 2, other.x + NODE_WIDTH];
+      for (const c of candidateX) {
+        for (const ox of otherXs) {
+          const delta = Math.abs(c.edge - ox);
+          if (delta <= SNAP_THRESHOLD && delta < bestDx) {
+            bestDx = delta;
+            snapX = Math.max(16, ox - c.offset);
+            guideX = ox;
+          }
+        }
+      }
+
+      const otherYs = [other.y, other.y + NODE_HEIGHT / 2, other.y + NODE_HEIGHT];
+      for (const c of candidateY) {
+        for (const oy of otherYs) {
+          const delta = Math.abs(c.edge - oy);
+          if (delta <= SNAP_THRESHOLD && delta < bestDy) {
+            bestDy = delta;
+            snapY = Math.max(16, oy - c.offset);
+            guideY = oy;
+          }
+        }
+      }
+    }
+
+    return {
+      x: snapX,
+      y: snapY,
+      vertical: guideX !== null ? [guideX] : [],
+      horizontal: guideY !== null ? [guideY] : [],
+    };
   }
 
   private toStageCoords(clientX: number, clientY: number): { x: number; y: number } {

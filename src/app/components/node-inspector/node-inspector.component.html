@@ -1,5 +1,73 @@
 <aside class="inspector-panel" aria-label="Configuration inspector">
-  @if (store.selectedNode(); as node) {
+  @if (store.selectedNodes().length > 1) {
+    @let batch = multiSelectStats();
+    <div class="inspector-header">
+      <div>
+        <span class="eyebrow">Multi-Select Group</span>
+        <h2 class="inspector-title">{{ batch.count }} Nodes Selected</h2>
+      </div>
+      <button
+        type="button"
+        class="collapse-btn"
+        aria-label="Collapse inspector panel"
+        (click)="store.toggleRightPanel(false)"
+      >
+        »
+      </button>
+    </div>
+
+    <div class="live-stat-card">
+      <div class="stat-row">
+        <span>Total Replicas</span>
+        <strong>{{ batch.totalReplicas }}×</strong>
+      </div>
+      <div class="stat-row">
+        <span>Combined Capacity</span>
+        <strong>{{ batch.totalCapacity.toLocaleString() }} rps</strong>
+      </div>
+    </div>
+
+    <div class="field">
+      <label>Align Selection</label>
+      <div class="align-grid">
+        <button type="button" class="align-btn" (click)="store.alignSelectedNodes('left')">
+          Align Left
+        </button>
+        <button type="button" class="align-btn" (click)="store.alignSelectedNodes('center-x')">
+          Center X
+        </button>
+        <button type="button" class="align-btn" (click)="store.alignSelectedNodes('top')">
+          Align Top
+        </button>
+        <button type="button" class="align-btn" (click)="store.alignSelectedNodes('center-y')">
+          Center Y
+        </button>
+        <button type="button" class="align-btn align-wide" (click)="store.alignSelectedNodes('distribute-x')">
+          Distribute Horizontally
+        </button>
+      </div>
+    </div>
+
+    <div class="inspector-actions">
+      <button type="button" class="pill-action btn-tonal-act" (click)="store.wrapSelectionInZone()">
+        Wrap in Zone Frame
+      </button>
+      <button
+        type="button"
+        class="pill-action btn-tonal-act"
+        (click)="store.duplicateNodes(store.selectedNodeIds())"
+      >
+        Duplicate {{ batch.count }} Nodes
+      </button>
+      <button
+        type="button"
+        class="pill-action btn-danger"
+        (click)="store.removeNodes(store.selectedNodeIds())"
+      >
+        Delete {{ batch.count }} Nodes
+      </button>
+    </div>
+  } @else if (store.selectedNode(); as node) {
     @let metric = store.selectedNodeTelemetry();
     <div class="inspector-header">
       <div>
@@ -482,6 +550,102 @@
         (click)="store.removeEdge(edge.id)"
       >
         Delete Edge
+      </button>
+    </div>
+  } @else if (store.selectedZone(); as zone) {
+    <div class="inspector-header">
+      <div>
+        <span class="eyebrow">Architectural Boundary</span>
+        <h2 class="inspector-title">Zone Frame</h2>
+      </div>
+      <button
+        type="button"
+        class="collapse-btn"
+        aria-label="Collapse inspector panel"
+        (click)="store.toggleRightPanel(false)"
+      >
+        »
+      </button>
+    </div>
+
+    <form class="inspector-form" (submit)="$event.preventDefault()">
+      <div class="field">
+        <label for="zone-label">Zone Label</label>
+        <input
+          id="zone-label"
+          name="zoneLabel"
+          type="text"
+          maxlength="40"
+          [value]="zone.label"
+          (input)="onZoneLabelChange(zone.id, $event)"
+        />
+      </div>
+
+      <div class="field">
+        <label for="zone-subtitle">Subtitle / Region</label>
+        <input
+          id="zone-subtitle"
+          name="zoneSubtitle"
+          type="text"
+          maxlength="48"
+          [value]="zone.subtitle ?? ''"
+          (input)="onZoneSubtitleChange(zone.id, $event)"
+        />
+      </div>
+
+      <div class="field">
+        <label>Zone Color</label>
+        <div class="mult-chips">
+          @for (t of zoneTones; track t.id) {
+            <button
+              type="button"
+              class="mult-chip"
+              [class.active]="zone.tone === t.id"
+              (click)="store.updateZone(zone.id, { tone: t.id })"
+            >
+              {{ t.label }}
+            </button>
+          }
+        </div>
+      </div>
+
+      <div class="field-row">
+        <div class="field">
+          <label for="zone-w">Width (px)</label>
+          <input
+            id="zone-w"
+            name="zoneWidth"
+            type="number"
+            min="220"
+            max="1600"
+            step="20"
+            [value]="zone.width"
+            (input)="onZoneWidthChange(zone.id, $event)"
+          />
+        </div>
+        <div class="field">
+          <label for="zone-h">Height (px)</label>
+          <input
+            id="zone-h"
+            name="zoneHeight"
+            type="number"
+            min="160"
+            max="1200"
+            step="20"
+            [value]="zone.height"
+            (input)="onZoneHeightChange(zone.id, $event)"
+          />
+        </div>
+      </div>
+
+      <span class="field-hint">
+        Drag zone header to move frame with nodes inside (hold Shift to move frame only).
+      </span>
+    </form>
+
+    <div class="inspector-actions">
+      <button type="button" class="pill-action btn-danger" (click)="store.removeZone(zone.id)">
+        Delete Zone Frame
       </button>
     </div>
   } @else {
