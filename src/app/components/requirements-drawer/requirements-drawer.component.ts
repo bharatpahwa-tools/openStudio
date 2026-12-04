@@ -127,14 +127,6 @@ import { StudioStore } from '../../state/studio.store';
       </div>
 
       <div class="panel-footer">
-        <button
-          type="button"
-          class="foot-btn"
-          title="Reset checklist to current blueprint defaults"
-          (click)="store.resetRoundChecklistForScenario()"
-        >
-          Reset Checks
-        </button>
         <button type="button" class="foot-btn" (click)="store.setLoadProfile('flash-sale')">
           Stress Spike
         </button>
