@@ -1,0 +1,66 @@
+{
+  "specVersion": "0.91",
+  "host": {
+    "displayName": "scalecanvas",
+    "identifier": "scalecanvas.in"
+  },
+  "entries": [
+    {
+      "identifier": "urn:air:scalecanvas.in:docs:llms",
+      "displayName": "scalecanvas LLM Documentation Summary",
+      "type": "text/markdown",
+      "url": "https://scalecanvas.in/llms.txt",
+      "description": "Concise architectural overview, capabilities index, and structured resource links for scalecanvas.",
+      "representativeQueries": [
+        "What is scalecanvas and how does its system design simulator work?",
+        "Where are the scalecanvas documentation links for AI agents?"
+      ],
+      "trustManifest": {
+        "publisher": {
+          "displayName": "Bharat Pahwa",
+          "identity": "https://scalecanvas.in"
+        },
+        "canonicalUrl": "https://scalecanvas.in/llms.txt",
+        "lastUpdated": "2026-12-15T00:00:00Z"
+      }
+    },
+    {
+      "identifier": "urn:air:scalecanvas.in:docs:llms-full",
+      "displayName": "scalecanvas Full Technical Specification",
+      "type": "text/markdown",
+      "url": "https://scalecanvas.in/llms-full.txt",
+      "description": "Complete specification covering the 23 cloud nodes, simulation engine, request tracer, API/schema modeling, costing, and export formats.",
+      "representativeQueries": [
+        "List all cloud components and simulation features supported by scalecanvas",
+        "How does scalecanvas model throughput, chaos faults, and cloud TCO?"
+      ],
+      "trustManifest": {
+        "publisher": {
+          "displayName": "Bharat Pahwa",
+          "identity": "https://scalecanvas.in"
+        },
+        "canonicalUrl": "https://scalecanvas.in/llms-full.txt",
+        "lastUpdated": "2026-12-15T00:00:00Z"
+      }
+    },
+    {
+      "identifier": "urn:air:scalecanvas.in:app:workbench",
+      "displayName": "scalecanvas Interactive System Design Studio",
+      "type": "text/html",
+      "url": "https://scalecanvas.in/canvas",
+      "description": "Zero-login interactive system design whiteboard with live RPS sweeps, single-request hop tracing, API contracts, data modeling, and PDF/SVG exports.",
+      "representativeQueries": [
+        "Open a free zero-login system design whiteboard",
+        "Simulate distributed system traffic spikes, latency delays, and network partitions"
+      ],
+      "trustManifest": {
+        "publisher": {
+          "displayName": "Bharat Pahwa",
+          "identity": "https://scalecanvas.in"
+        },
+        "canonicalUrl": "https://scalecanvas.in/canvas",
+        "lastUpdated": "2026-12-15T00:00:00Z"
+      }
+    }
+  ]
+}

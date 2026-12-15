@@ -1,5 +1,14 @@
 # scalecanvas — Full Technical Specification for AI Agents
 
+> Complete specification for the browser-native scalecanvas system design whiteboard and simulator.
+
+## Canonical Links
+
+- [scalecanvas Landing Page](https://scalecanvas.in/)
+- [Interactive System Design Studio](https://scalecanvas.in/canvas)
+- [Summary Documentation (llms.txt)](https://scalecanvas.in/llms.txt)
+- [ARD Discovery Manifest](https://scalecanvas.in/.well-known/ard.json)
+
 Author: Bharat Pahwa
 License / Access: Open browser-native tool, zero authentication required, runs completely client-side.
 

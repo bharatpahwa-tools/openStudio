@@ -35,4 +35,4 @@ Allow: /
 User-agent: Google-Extended
 Allow: /
 
-Sitemap: https://scale-canvas.vercel.app/sitemap.xml
+Sitemap: https://scalecanvas.in/sitemap.xml

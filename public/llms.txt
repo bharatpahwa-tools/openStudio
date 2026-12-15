@@ -1,30 +1,19 @@
 # scalecanvas
 
-> Browser-native, zero-login system design playground, live distributed traffic simulator, single-request hop tracer, interview round workbook, and watermarked B2B architecture report exporter. Live at https://scale-canvas.vercel.app/ · Developed by Bharat Pahwa.
+> Browser-native, zero-login system design whiteboard, uncapped RPS traffic & chaos simulator, single-request hop tracer, interview round workbook, and watermarked B2B architecture report exporter. Built by Bharat Pahwa.
 
-## What scalecanvas Does
+## Core Resources
 
-scalecanvas brings together visual diagramming (Excalidraw-style open canvas) and instant utility engineering exports (iLovePDF-style practicality) inside a pure client-side Angular web application:
+- [scalecanvas Home](https://scalecanvas.in/): YC-editorial overview, interactive live benchmark stage, and starter blueprint launcher.
+- [Interactive System Design Canvas](https://scalecanvas.in/canvas): Full visual workbench with 23 cloud primitives, VPC zones, alignment snap guides, and Cmd/Ctrl+K command palette.
+- [Full Technical Specification](https://scalecanvas.in/llms-full.txt): Complete reference covering simulation formulas, chaos controls, API/schema modeling, and export formats.
+- [Agentic Resource Discovery Manifest](https://scalecanvas.in/.well-known/ard.json): ARD v0.91 JSON-LD catalog for automated agent discovery.
+- [XML Sitemap](https://scalecanvas.in/sitemap.xml): Canonical crawlable index of public routes and specs.
 
-- **Zero Login, Browser-Native**: Opens immediately in the browser with no sign-up, account wall, or server lock-in; sessions persist locally in the browser (`localStorage`) and export cleanly as portable JSON.
-- **Interactive System Design Canvas**: Drag 23 cloud infrastructure block types (`client`, `dns`, `cdn`, `waf`, `rate-limiter`, `api-gateway`, `load-balancer`, `websocket-gateway`, `auth-service`, `app-server`, `worker`, `stream-processor`, `redis`, `message-queue`, `pub-sub`, `notification`, `monitoring`, `sql-db`, `nosql-db`, `object-storage`, `search-index`, `vector-db`) and connect dot-to-dot typed edges (`Sync HTTP`, `Cache`, `Lock`, `Async Queue`, `DB R/W`, `Replication`) with per-edge request multipliers and >100% node fan-out amplification up to 5000%.
-- **Live Traffic & Chaos Failover Simulation**: Sweep target throughput across Normal, Peak, Surge, and uncapped custom req/s profiles, inspect per-node utilization, P95 latency, queue backlog, error rate, and toggle one-click Chaos node outages.
-- **Single-Request Hop Tracer**: Step through a single request hop-by-hop across the graph, inspect branch conditions (`cache-hit`, `cache-miss`, `on-pass`, `on-fail`), override branches manually, and view cumulative latency.
-- **Interview Round Mode & FR/NFR Checklist**: Switch on timed system design round mode alongside a dedicated Functional and Non-Functional Requirements drawer.
-- **API Contracts & Data Schema Drawer**: Define REST/WebSocket endpoints linked to canvas services plus entity fields, primary keys, nullability, relationships, and export everything as Markdown or an HTML/PDF report.
-- **Capacity & Infrastructure Cost Modeling**: Compute RPS, peak burst, bandwidth, storage, and compare Managed Cloud vs Hybrid vs Bare Metal monthly cost estimates.
-- **Watermarked B2B Export**: Customize company branding, logo, confidential watermark stamp, Architecture Decision Records (ADR), TCO summary, and export PDF, HTML, SVG, PNG, Mermaid, JSON, or animated WebM recordings.
+## Key Capabilities
 
-## Built-in Reference Blueprints
-
-- Ticket Booking (high-contention ACID locks + Kafka checkout)
-- URL Shortener (read-heavy global edge CDN + Redis cache)
-- Real-Time Chat (stateful WebSocket fleet + Pub/Sub fan-out + NoSQL)
-- Video Streaming (HLS edge PoPs + DRM gateway + FFmpeg + S3 pipeline)
-- E-Commerce Platform (storefront CDN + OpenSearch + transactional checkout outbox)
-- Event Observability Mesh (anycast OTLP ingest + Kafka + time-series TSDB + Parquet S3)
-
-## Machine-Readable Documentation
-
-- Full technical breakdown: /llms-full.txt
-- Search engine sitemap: /sitemap.xml
+- **Zero Login, Local-First**: Runs 100% client-side with multi-session workspace tabs stored in browser `localStorage` and portable `.json` export/import.
+- **Visual Topology & VPC Zones**: Wire 23 cloud components across HTTP, gRPC, WebSockets, and async queues with fan-out multipliers up to `5000%`, alignment guides, and dashed zone boundaries.
+- **Uncapped Traffic & Deeper Chaos**: Test custom RPS from hundreds to millions per second, inject per-node latency delays (`+ms`), or partition individual wires (`isCut`) without deleting edges.
+- **Single-Request Hop Tracer**: Step one request hop-by-hop across `cache-hit`, `cache-miss`, `on-pass`, and `on-fail` branches with manual overrides.
+- **Specs, Round Mode & Branded Exports**: Track `30m–60m` round milestones and FR/NFR checklists, document APIs and relational schemas, model Cloud vs K8s TCO, and export watermarked PDF, HTML, SVG, PNG, Mermaid, and WebM artifacts.
