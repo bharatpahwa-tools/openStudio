@@ -69,13 +69,19 @@ export class ChartsDrawerComponent {
     return hit ? hit.rps : null;
   });
 
+  protected readonly maxCurveEndpointRps = computed(() => {
+    const curve = this.store.loadSweepCurve();
+    return curve[curve.length - 1]?.rps ?? 35000;
+  });
+
   protected readonly maxSweepRps = computed(() => {
     const curve = this.store.loadSweepCurve();
     const maxVal = curve.reduce(
       (max, pt) => Math.max(max, pt.rps, pt.deliveredRps, pt.droppedRps),
       1000,
     );
-    return Math.ceil(maxVal / 5000) * 5000;
+    const step = maxVal >= 500000 ? 50000 : maxVal >= 100000 ? 10000 : 5000;
+    return Math.ceil(maxVal / step) * step;
   });
 
   protected readonly maxSweepLatency = computed(() => {

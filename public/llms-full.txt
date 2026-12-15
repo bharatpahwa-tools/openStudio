@@ -15,7 +15,7 @@ License / Access: Open browser-native tool, zero authentication required, runs c
 - **Canvas Ergonomics**: 4 directional port handles per node, Bezier wires with directional flow animation, per-edge request multipliers (`0.5x`–`100x`), >100% flow amplification up to `5000%`, zoom/pan controls, minimap navigator, undo/redo history, edge-splice insertion, and deterministic Auto Layout.
 
 ### 2. Simulation & Request Tracing Engine
-- **Load Profiles**: Custom RPS slider (500–35,000 req/s) and presets (`normal`, `peak`, `surge` / `flash-sale`).
+- **Load Profiles**: Uncapped custom RPS input & adaptive slider plus presets (`normal`, `peak`, `surge` / `flash-sale`).
 - **Node Telemetry**: Computes incoming RPS, read/write split, effective capacity, utilization %, estimated latency (ms), queue depth, and health state (`healthy`, `elevated`, `overloaded`, `offline`).
 - **One-Click Chaos Engineering**: Any node can be marked failed (`isFailed`) to recalculate cascading overload, packet drops, and alternative paths live.
 - **Single-Request Trace**: Deterministic/configurable request walker that starts at Client / root entry, follows `always`, `cache-hit`, `cache-miss`, `on-pass`, and `on-fail` edges, supports manual per-node branch overrides, and steps forward/backward through hops.

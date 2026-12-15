@@ -129,11 +129,35 @@
 .rps-slider-wrap {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.45rem;
   font-size: 0.75rem;
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
   padding-inline-start: 0.25rem;
+}
+
+.slider-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.rps-number-input {
+  font: inherit;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  inline-size: 5.8rem;
+  padding: 0.16rem 0.4rem;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-elevated);
+  color: var(--text-primary);
+  text-align: end;
+}
+
+.rps-number-input:focus {
+  outline: 1.5px solid var(--accent);
+  border-color: var(--accent);
 }
 
 .rps-slider-wrap input[type='range'] {

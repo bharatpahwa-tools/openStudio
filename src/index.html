@@ -24,8 +24,8 @@
       content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1"
     />
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f4f6fb" />
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#06080f" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f5f2eb" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#090a0d" />
 
     <!-- Open Graph / Social Previews -->
     <meta property="og:type" content="website" />
@@ -34,27 +34,30 @@
     <meta property="og:locale" content="en_US" />
     <meta
       property="og:title"
-      content="scalecanvas — Open System Design Whiteboard &amp; Simulator"
+      content="scalecanvas — Design Systems That Break Before Production Does"
     />
     <meta
       property="og:description"
-      content="Design distributed architectures, step single requests hop-by-hop, simulate traffic surges &amp; node chaos, document APIs &amp; schemas, and export B2B reports directly in your browser with zero login."
+      content="Wire 23 cloud primitives into VPC zones, push uncapped req/s load, inject latency &amp; link partitions, trace every hop, and export branded PDFs directly in your browser with zero login."
     />
     <meta property="og:image" content="https://scale-canvas.vercel.app/og-card.png" />
     <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="scalecanvas live system design canvas preview" />
+    <meta
+      property="og:image:alt"
+      content="scalecanvas editorial architectural whiteboard and traffic simulator card"
+    />
 
     <!-- Twitter / X Cards -->
     <meta name="twitter:card" content="summary_large_image" />
     <meta
       name="twitter:title"
-      content="scalecanvas — Open System Design Whiteboard &amp; Simulator"
+      content="scalecanvas — Design Systems That Break Before Production Does"
     />
     <meta
       name="twitter:description"
-      content="Zero-login system design canvas with live RPS load sweep, single-request hop tracing, interview round timer, API &amp; schema editor, and branded PDF export."
+      content="Zero-login system design canvas with VPC zones, uncapped RPS sweeps, latency/cut-wire chaos, single-request hop tracing, APIs &amp; TCO, and branded PDF export."
     />
     <meta name="twitter:image" content="https://scale-canvas.vercel.app/og-card.png" />
 
@@ -78,12 +81,28 @@
   <meta name="analytics-plausible-domain" content="">
   <meta name="analytics-umami-id" content="">
 
+    <link
+      rel="preload"
+      as="image"
+      href="/hero-architecture.jpg"
+      imagesrcset="/hero-architecture-sm.jpg 760w, /hero-architecture.jpg 1280w"
+      imagesizes="(max-width: 760px) 100vw, 1200px"
+      fetchpriority="high"
+    />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"
       rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"
+      media="print"
+      onload="this.media='all'"
     />
+    <noscript>
+      <link
+        rel="stylesheet"
+        href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"
+      />
+    </noscript>
 
     <!-- Structured Data for Search Engines & AI Agents -->
     <script type="application/ld+json">
@@ -95,7 +114,7 @@
         "url": "https://scale-canvas.vercel.app/",
         "image": "https://scale-canvas.vercel.app/og-card.png",
         "screenshot": "https://scale-canvas.vercel.app/og-card.png",
-        "description": "Browser-native, zero-login system design playground for wiring cloud topologies, simulating 500–35,000 req/s traffic and node failover chaos, tracing single requests hop-by-hop, documenting API contracts and data entities, running interview rounds, modeling cloud TCO, and exporting watermarked PDF reports.",
+        "description": "Browser-native, zero-login system design playground for wiring cloud topologies, simulating uncapped custom req/s traffic and node failover chaos, tracing single requests hop-by-hop, documenting API contracts and data entities, running interview rounds, modeling cloud TCO, and exporting watermarked PDF reports.",
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "Any (Web Browser)",
         "browserRequirements": "Requires modern web browser with JavaScript enabled",
@@ -113,7 +132,7 @@
           "23 cloud and distributed systems architecture blocks with dot-to-dot typed connections",
           "Per-edge request multipliers and >100% node fan-out amplification up to 5000%",
           "Multi-session tabs with isolated workspaces, JSON import/export, and shareable URLs",
-          "Live traffic load sweep from 500 to 35,000 req/s and one-click Chaos node outage simulation",
+          "Live traffic load sweep across custom req/s ranges and one-click Chaos node outage simulation",
           "Single-request hop-by-hop tracer with cache-hit/cache-miss and manual branch overrides",
           "Interview Round simulator with timer and Functional/Non-Functional requirements checklist",
           "API Contracts and Data Entity schema planner with Markdown export",
@@ -140,7 +159,7 @@
             "name": "Can scalecanvas simulate request amplification, DB multipliers, and failover?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Yes. You can configure per-connection request multipliers (such as 2x DB calls or async fan-out), set >100% forwarding up to 5000%, trace a single request hop-by-hop, sweep traffic up to 35,000 req/s, and inject one-click node failures."
+              "text": "Yes. You can configure per-connection request multipliers (such as 2x DB calls or async fan-out), set >100% forwarding up to 5000%, trace a single request hop-by-hop, sweep uncapped custom req/s traffic, and inject one-click node failures."
             }
           },
           {
@@ -180,7 +199,7 @@
             and multi-session workspace tabs.
           </li>
           <li>
-            Live traffic load testing (500–35,000 req/s), queue depth calculation, and one-click
+            Live traffic load testing (uncapped custom req/s), queue depth calculation, and one-click
             node failure chaos injection.
           </li>
           <li>Step-by-step single-request tracer with edge conditions and branch overrides.</li>

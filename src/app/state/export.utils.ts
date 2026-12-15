@@ -148,7 +148,11 @@ function computeDiagramGeometry(
     const rps = edgeMetric?.rps ?? 0;
     const status = edgeMetric?.status ?? 'idle';
     const durationSec =
-      rps > 0 ? Number(Math.max(0.8, Math.min(2.4, 2.5 - rps / 9000)).toFixed(2)) : 2.0;
+      rps > 0
+        ? Number(
+            Math.max(0.55, Math.min(2.4, 2.8 - Math.log10(Math.max(100, rps)) * 0.4)).toFixed(2),
+          )
+        : 2.0;
 
     computedEdges.push({
       edge,

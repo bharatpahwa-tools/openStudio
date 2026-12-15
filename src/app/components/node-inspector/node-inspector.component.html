@@ -169,7 +169,6 @@
             name="nodeCapacity"
             type="number"
             min="100"
-            max="100000"
             step="250"
             [value]="node.capacityPerReplica"
             (input)="onCapacityChange(node.id, $event)"
@@ -183,7 +182,6 @@
             name="nodeCost"
             type="number"
             min="0"
-            max="50000"
             step="10"
             [value]="node.costPerReplica"
             (input)="onCostChange(node.id, $event)"
@@ -198,7 +196,6 @@
           name="nodeReplicas"
           type="number"
           min="1"
-          max="64"
           [value]="node.replicas"
           (input)="onReplicasChange(node.id, $event)"
         />

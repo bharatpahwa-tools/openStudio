@@ -1,64 +1,37 @@
-<div class="flux-page" [class.dark-theme]="store.theme() === 'dark'">
-  <!-- Ambient Light Field for Liquid Glass Refraction -->
-  <div class="ambient-field" aria-hidden="true">
-    <span class="ambient-orb orb-blue"></span>
-    <span class="ambient-orb orb-cyan"></span>
-    <span class="ambient-orb orb-teal"></span>
-  </div>
+<div class="yc-page" [class.dark-theme]="store.theme() === 'dark'">
+  <a href="#top" class="skip-link">Skip to main content</a>
+  <!-- Minimal YC Top Header -->
+  <header class="yc-nav">
+    <div class="nav-inner">
+      <div class="nav-left">
+        <a href="#top" class="brand-link" aria-label="scalecanvas home">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none">
+              <path
+                d="M17 6.5H8.8C6.9 6.5 5.8 7.8 5.8 9.4C5.8 11 6.9 12 8.8 12H15.2C17.1 12 18.2 13.2 18.2 14.8C18.2 16.4 17.1 17.5 15.2 17.5H7"
+                stroke="currentColor"
+                stroke-width="2.1"
+                stroke-linecap="round"
+              />
+              <rect x="14.5" y="4" width="5" height="5" rx="1.5" fill="#d3b88c" />
+              <circle cx="12" cy="12" r="2.2" fill="currentColor" />
+              <rect x="4.5" y="15" width="5" height="5" rx="1.5" fill="currentColor" />
+            </svg>
+          </span>
+          <span class="brand-name">scalecanvas</span>
+        </a>
 
-  <header class="nav-shell">
-    <div class="nav-pill">
-      <div class="nav-brand">
-        <span class="brand-glyph" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none">
-            <rect
-              x="3"
-              y="4"
-              width="7"
-              height="6"
-              rx="2"
-              stroke="currentColor"
-              stroke-width="2"
-            />
-            <rect
-              x="14"
-              y="4"
-              width="7"
-              height="6"
-              rx="2"
-              stroke="currentColor"
-              stroke-width="2"
-            />
-            <rect
-              x="8.5"
-              y="14"
-              width="7"
-              height="6"
-              rx="2"
-              stroke="currentColor"
-              stroke-width="2"
-            />
-            <path d="M6.5 10v2.5h11V10M12 12.5V14" stroke="currentColor" stroke-width="1.75" />
-          </svg>
-        </span>
-        <span class="brand-wordmark">scalecanvas</span>
-        <span class="live-chip">
-          <span class="live-dot" aria-hidden="true"></span>
-          Open · Zero Login
-        </span>
+        <nav class="nav-links" aria-label="Primary navigation">
+          <a href="#workbench" class="nav-link">Simulator</a>
+          <a href="#capabilities" class="nav-link">Features</a>
+          <a href="#templates" class="nav-link">Blueprints</a>
+        </nav>
       </div>
 
-      <nav class="nav-links" aria-label="Section navigation">
-        <a href="#workbench" class="nav-anchor">Live Stage</a>
-        <a href="#workflow" class="nav-anchor">How It Works</a>
-        <a href="#capabilities" class="nav-anchor">Suite</a>
-        <a href="#templates" class="nav-anchor">Blueprints</a>
-      </nav>
-
-      <div class="nav-actions">
+      <div class="nav-right">
         <button
           type="button"
-          class="theme-pill"
+          class="theme-btn"
           [attr.aria-label]="
             store.theme() === 'light' ? 'Switch to dark theme' : 'Switch to light theme'
           "
@@ -66,67 +39,110 @@
         >
           {{ store.theme() === 'light' ? '☾' : '☀' }}
         </button>
-        <button type="button" class="nav-launch-btn" (click)="store.launchSimulator()">
-          Open App
-          <span aria-hidden="true">→</span>
+        <a href="#templates" class="nav-ghost-btn">Blueprints</a>
+        <button type="button" class="nav-cta-btn" (click)="store.launchSimulator()">
+          Launch canvas
         </button>
       </div>
     </div>
   </header>
 
-  <main class="page-main">
-    <!-- Hero Header -->
-    <section class="hero" aria-labelledby="hero-heading">
-      <div class="eyebrow-pill">
-        <span class="eyebrow-dot" aria-hidden="true"></span>
-        <span>Canvas · Request Trace · API Docs</span>
-      </div>
+  <main id="top" class="page-main">
+    <!-- Framed Architectural Hero -->
+    <section class="hero-section" aria-labelledby="hero-heading">
+      <div class="hero-frame">
+        <img
+          src="/hero-architecture.jpg"
+          srcset="/hero-architecture-sm.jpg 760w, /hero-architecture.jpg 1280w"
+          sizes="(max-width: 760px) 100vw, 1200px"
+          alt=""
+          aria-hidden="true"
+          width="1280"
+          height="720"
+          fetchpriority="high"
+          decoding="async"
+          class="hero-art"
+        />
+        <div class="hero-scrim" aria-hidden="true"></div>
 
-      <h1 id="hero-heading" class="hero-headline">
-        Architect systems.<br />
-        <span class="headline-accent">Trace & stress-test live.</span>
-      </h1>
+        <div class="hero-center">
+          <h1 id="hero-heading" class="hero-headline">
+            Design systems that break
+            <span class="hero-headline-italic"> before production does.</span>
+          </h1>
 
-      <p class="hero-lead">
-        <strong>scalecanvas</strong> is a browser-native system design playground built like an
-        open engineering notebook—wire topologies, step single requests hop-by-hop, simulate
-        outages, model cloud TCO, and export watermarked reports with zero sign-up.
-      </p>
+          <p class="hero-sub">
+            Wire 23 cloud primitives into VPC zones, push uncapped req/s load, inject latency &amp;
+            link partitions, trace every hop, and export branded PDFs—zero login.
+          </p>
 
-      <div class="hero-cta-row">
-        <button type="button" class="cta-primary" (click)="store.launchSimulator()">
-          Launch scalecanvas
-          <span aria-hidden="true">→</span>
-        </button>
-        <button
-          type="button"
-          class="cta-secondary"
-          (click)="store.launchSimulator(activePreview().id)"
-        >
-          Load {{ activePreview().label }}
-        </button>
+          <div class="hero-cta-row">
+            <button type="button" class="cta-primary" (click)="store.launchSimulator()">
+              <span>Launch scalecanvas</span>
+              <span class="cta-arrow-circle" aria-hidden="true">→</span>
+            </button>
+            <button
+              type="button"
+              class="cta-secondary"
+              (click)="store.launchSimulator(activePreview().id)"
+            >
+              Try {{ activePreview().label }}
+            </button>
+          </div>
+        </div>
+
+        <div class="hero-proof-bar">
+          <div class="proof-pill">
+            <div class="proof-left">
+              <span class="proof-kicker">
+                <span class="proof-dot" aria-hidden="true"></span>
+                BROWSER-NATIVE · ZERO LOGIN
+              </span>
+              <span class="proof-text">
+                Multi-select &amp; VPC zones · Latency &amp; cut-wire chaos · PDF, SVG &amp; JSON export
+              </span>
+            </div>
+            <div class="proof-badge">
+              <span class="proof-badge-sub">CMD / CTRL + K</span>
+              <strong class="proof-badge-main">Uncapped RPS &amp; Hop Tracer</strong>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
 
-    <!-- Interactive Liquid Glass Mini-Workbench (Above the Fold) -->
+    <!-- Live Interactive Mini-Workbench -->
     <section
       id="workbench"
-      class="showcase-section"
-      aria-label="Interactive Liquid Glass preview stage"
+      class="workbench-section"
+      aria-label="Interactive system design preview"
     >
+      <div class="section-header-row">
+        <div>
+          <span class="section-index">01 / LIVE TOPOLOGY BENCHMARK</span>
+          <h2 class="section-title">Watch bottlenecks surface as traffic surges.</h2>
+        </div>
+        <button
+          type="button"
+          class="text-action-btn"
+          (click)="store.launchSimulator(activePreview().id)"
+        >
+          Open {{ activePreview().label }} in full studio →
+        </button>
+      </div>
+
       <div class="showcase-card">
         <div class="showcase-toolbar">
           <div
             class="blueprint-tabs"
-            role="tablist"
+            role="group"
             aria-label="Preview architecture blueprint"
           >
             @for (item of previews; track item.id) {
               <button
                 type="button"
-                role="tab"
                 class="tab-pill"
-                [attr.aria-selected]="selectedId() === item.id"
+                [attr.aria-pressed]="selectedId() === item.id"
                 [class.active]="selectedId() === item.id"
                 (click)="selectBlueprint(item.id)"
               >
@@ -164,32 +180,31 @@
               [attr.aria-pressed]="traceActive()"
               (click)="stepTracePreview()"
             >
-              {{ traceActive() ? 'Next Hop (' + currentHopNumber() + '/' + activePreview().traceOrder.length + ')' : 'Trace 1 Req' }}
+              {{
+                traceActive()
+                  ? 'Next Hop (' + currentHopNumber() + '/' + activePreview().traceOrder.length + ')'
+                  : 'Trace 1 Req'
+              }}
             </button>
           </div>
         </div>
 
-        <!-- Live Glass Canvas Stage -->
         <div class="showcase-stage">
           <div class="stage-aspect">
-            <svg
-              class="stage-svg"
-              viewBox="0 0 560 236"
-              aria-hidden="true"
-            >
+            <svg class="stage-svg" viewBox="0 0 560 236" aria-hidden="true">
               <defs>
                 <marker
-                  id="flux-stage-arrow"
+                  id="yc-stage-arrow"
                   markerWidth="7"
                   markerHeight="7"
                   refX="6.2"
                   refY="3.5"
                   orient="auto"
                 >
-                  <path d="M0,0.8 L6.2,3.5 L0,6.2 Z" fill="var(--bw-ink-secondary)" />
+                  <path d="M0,0.8 L6.2,3.5 L0,6.2 Z" fill="var(--ink-secondary)" />
                 </marker>
                 <marker
-                  id="flux-stage-arrow-active"
+                  id="yc-stage-arrow-active"
                   markerWidth="7"
                   markerHeight="7"
                   refX="6.2"
@@ -209,7 +224,7 @@
                   [attr.d]="edge.d"
                   fill="none"
                   [attr.marker-end]="
-                    edgeLit ? 'url(#flux-stage-arrow-active)' : 'url(#flux-stage-arrow)'
+                    edgeLit ? 'url(#yc-stage-arrow-active)' : 'url(#yc-stage-arrow)'
                   "
                 />
                 <circle
@@ -286,158 +301,132 @@
 
         <div class="showcase-footer">
           <div class="telemetry-pills">
-            <div class="tele-pill">
+            <div class="tele-item">
               <span class="tele-label">Traffic</span>
               <strong class="tele-value">{{ displayRps() }} RPS</strong>
             </div>
-            <div class="tele-pill" [class.tele-warn]="chaosOutage() || previewLoad() === 'surge'">
+            <div class="tele-item" [class.tele-warn]="chaosOutage() || previewLoad() === 'surge'">
               <span class="tele-label">P95 Latency</span>
               <strong class="tele-value">{{ displayP95() }} ms</strong>
             </div>
-            <div class="tele-pill">
+            <div class="tele-item">
               <span class="tele-label">Est. Cost</span>
               <strong class="tele-value">{{ activePreview().cost }}</strong>
             </div>
-            <div class="tele-pill tele-pill-spec">
-              <span class="tele-label">Spec</span>
+            <div class="tele-item tele-item-spec">
+              <span class="tele-label">Stack</span>
               <strong class="tele-value">{{ activePreview().tag }}</strong>
             </div>
           </div>
 
           <button
             type="button"
-            class="stage-launch-link"
+            class="stage-launch-btn"
             (click)="store.launchSimulator(activePreview().id)"
           >
-            Open {{ activePreview().label }} in Canvas →
+            Open Canvas →
           </button>
         </div>
       </div>
     </section>
 
-    <!-- Intuitive 3-Step Flow Strip -->
-    <section id="workflow" class="flow-strip" aria-label="Three-step workflow">
-      <div class="flow-pill-card">
-        <span class="flow-step">01</span>
+    <!-- Minimal Hairline Capabilities Matrix -->
+    <section id="capabilities" class="specs-section" aria-labelledby="cap-title">
+      <div class="section-header-row">
         <div>
-          <h3>Wire & Organize</h3>
-          <p>Drag 23 cloud blocks, connect port wires, and switch parallel Session tabs.</p>
+          <span class="section-index">02 / ENGINEERING TOOLKIT</span>
+          <h2 id="cap-title" class="section-title">Six architectural tools inside one local workspace.</h2>
         </div>
       </div>
-      <div class="flow-pill-card">
-        <span class="flow-step">02</span>
-        <div>
-          <h3>Trace & Stress-Test</h3>
-          <p>Step single-request hops, sweep load to 35k RPS, and trip node outages.</p>
-        </div>
-      </div>
-      <div class="flow-pill-card">
-        <span class="flow-step">03</span>
-        <div>
-          <h3>Spec & Ship Reports</h3>
-          <p>Document APIs & schemas, pass Round checks, and export branded PDFs.</p>
-        </div>
+
+      <div class="specs-grid">
+        <article class="spec-cell">
+          <span class="spec-num">01</span>
+          <h3>Multi-Select, Snap &amp; VPC Zones</h3>
+          <p>
+            Wire 23 cloud components across HTTP, gRPC, WebSockets, and async queues with fan-out
+            multipliers up to 5,000%, alignment guides, dashed VPC zone frames, and parallel tabs.
+          </p>
+        </article>
+
+        <article class="spec-cell">
+          <span class="spec-num">02</span>
+          <h3>Uncapped RPS &amp; Load Curves</h3>
+          <p>
+            Push traffic cleanly from hundreds to millions of req/s, scale replicas without hard
+            ceilings, and inspect live delivered throughput, dropped load, and P95 saturation curves.
+          </p>
+        </article>
+
+        <article class="spec-cell">
+          <span class="spec-num">03</span>
+          <h3>Latency &amp; Cut-Wire Chaos</h3>
+          <p>
+            Go beyond binary outages—inject per-node latency delays (+ms) to trigger pool
+            exhaustion, or sever individual network wires to validate fallback routing paths live.
+          </p>
+        </article>
+
+        <article class="spec-cell">
+          <span class="spec-num">04</span>
+          <h3>Single-Request Hop Tracer</h3>
+          <p>
+            Step one request hop-by-hop through cache hits, misses, and conditional branches with
+            manual overrides and per-hop latency attribution right on the canvas.
+          </p>
+        </article>
+
+        <article class="spec-cell">
+          <span class="spec-num">05</span>
+          <h3>Round Mode, APIs &amp; Cost TCO</h3>
+          <p>
+            Practice 30m–60m design interviews with FR/NFR checklists, link REST/WS endpoints and
+            entity tables to nodes, size DAU/QPS capacity, and compare Managed Cloud vs K8s bills.
+          </p>
+        </article>
+
+        <article class="spec-cell">
+          <span class="spec-num">06</span>
+          <h3>⌘K Palette &amp; Branded Exports</h3>
+          <p>
+            Navigate blocks and chaos toggles via Cmd/Ctrl+K, stamp custom logos and confidential
+            watermarks, and export PDFs, HTML, animated SVGs, PNGs, Mermaid, WebM, or portable JSON.
+          </p>
+        </article>
       </div>
     </section>
 
-    <!-- Glass Bento Feature Grid -->
-    <section id="capabilities" class="bento-section" aria-labelledby="cap-title">
-      <div class="section-intro">
-        <h2 id="cap-title" class="section-heading">Every system design artifact in one glass canvas.</h2>
-        <p class="section-copy">
-          Built like Excalidraw meets iLovePDF—everything runs client-side with zero logins,
-          zero lock-in, and full architectural rigor.
-        </p>
+    <!-- Starter Blueprints Directory -->
+    <section id="templates" class="blueprints-section" aria-labelledby="bp-heading">
+      <div class="section-header-row">
+        <div>
+          <span class="section-index">03 / REFERENCE ARCHITECTURES</span>
+          <h2 id="bp-heading" class="section-title">Start from six calibrated production topologies.</h2>
+        </div>
+        <button type="button" class="cta-secondary cta-compact" (click)="store.launchSimulator()">
+          Open Blank Studio
+        </button>
       </div>
 
-      <div class="bento-grid">
-        <article class="bento-card">
-          <div class="bento-visual" aria-hidden="true">
-            <span class="chip chip-solid">23 Cloud Nodes</span>
-            <span class="chip">HTTP · gRPC · WS</span>
-            <span class="chip">Auto Layout</span>
-          </div>
-          <h3>Dot-to-Dot Canvas & Sessions</h3>
-          <p>
-            Keep multiple workspace sessions open simultaneously. Snap nodes cleanly with zoom,
-            live minimap, edge splice, and undo/redo history.
-          </p>
-        </article>
-
-        <article class="bento-card">
-          <div class="bento-visual" aria-hidden="true">
-            <span class="chip chip-accent">Hop-by-Hop</span>
-            <span class="chip">Cache Hit / Miss</span>
-            <span class="chip">Chaos Toggle</span>
-          </div>
-          <h3>Request Trace & Failover Chaos</h3>
-          <p>
-            Follow a single request step by step with forced branch overrides, or sweep up to
-            35,000 req/s and kill any node to surface bottlenecks immediately.
-          </p>
-        </article>
-
-        <article class="bento-card">
-          <div class="bento-visual" aria-hidden="true">
-            <span class="chip chip-solid">GET · POST · WS</span>
-            <span class="chip">PK & Relations</span>
-          </div>
-          <h3>API Contracts & Data Schema Drawer</h3>
-          <p>
-            Define REST/WS endpoints linked directly to canvas services alongside entity tables,
-            keys, relationships, and instant Markdown copy.
-          </p>
-        </article>
-
-        <article class="bento-card">
-          <div class="bento-visual" aria-hidden="true">
-            <span class="chip">FR / NFR Checklist</span>
-            <span class="chip">Round Timer</span>
-            <span class="chip chip-accent">$/mo TCO</span>
-          </div>
-          <h3>Round Simulator, Capacity & Costs</h3>
-          <p>
-            Toggle an interview timer with live FR/NFR scope tracking, estimate QPS & storage,
-            and compare Managed Cloud vs Hybrid vs Bare Metal monthly bills.
-          </p>
-        </article>
-
-        <article id="templates" class="bento-card bento-wide bento-templates">
-          <div class="templates-header">
-            <div>
-              <h3>Jump straight into a calibrated blueprint</h3>
-              <p>Inspect production-grade topologies immediately or open an empty studio tab.</p>
-            </div>
-            <button
-              type="button"
-              class="cta-secondary cta-compact"
-              (click)="store.launchSimulator()"
-            >
-              Open Blank Canvas
-            </button>
-          </div>
-
-          <div class="blueprint-rows">
-            @for (item of previews; track item.id) {
-              <button
-                type="button"
-                class="blueprint-row"
-                (click)="store.launchSimulator(item.id)"
-              >
-                <span class="bp-left">
-                  <span class="bp-title">{{ item.label }}</span>
-                  <span class="bp-tag">{{ item.tag }}</span>
-                </span>
-                <span class="bp-right">
-                  <span class="bp-metric">{{ item.peakRps.toLocaleString() }} RPS</span>
-                  <span class="bp-metric">{{ item.baseP95 }} ms P95</span>
-                  <span class="bp-metric">{{ item.cost }}</span>
-                  <span class="bp-arrow" aria-hidden="true">→</span>
-                </span>
-              </button>
-            }
-          </div>
-        </article>
+      <div class="blueprint-table">
+        @for (item of previews; track item.id) {
+          <button
+            type="button"
+            class="blueprint-row"
+            (click)="store.launchSimulator(item.id)"
+          >
+            <span class="bp-left">
+              <strong class="bp-title">{{ item.label }}</strong>
+              <span class="bp-tag">{{ item.tag }}</span>
+            </span>
+            <span class="bp-right">
+              <span class="bp-stat">{{ item.peakRps.toLocaleString() }} RPS</span>
+              <span class="bp-stat">{{ item.baseP95 }} ms P95</span>
+              <span class="bp-stat">{{ item.cost }}</span>
+              <span class="bp-arrow" aria-hidden="true">→</span>
+            </span>
+          </button>
+        }
       </div>
     </section>
   </main>
@@ -446,7 +435,7 @@
     <div class="footer-bar">
       <div class="footer-brand">
         <strong>scalecanvas</strong>
-        <span>Open System Design Simulator</span>
+        <span>Open System Design Simulator · Zero Login</span>
       </div>
       <div class="footer-author">Developed by <strong>Bharat Pahwa</strong></div>
     </div>

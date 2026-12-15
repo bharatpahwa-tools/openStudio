@@ -3,6 +3,7 @@ import { PALETTE_CATALOG } from '../models/architecture.models';
 import { GLOSSARY_TERMS } from '../models/glossary.data';
 import { NODE_GUIDES } from '../models/node-guides.data';
 import { buildAnimatedSvg, buildBrandedReportHtml, buildMermaidDiagram } from './export.utils';
+import { formatCompactRps } from '../utils/format.utils';
 import { StudioStore } from './studio.store';
 
 describe('StudioStore', () => {
@@ -95,7 +96,7 @@ describe('StudioStore', () => {
 
   it('navigates between landing view and simulator scenarios cleanly', () => {
     expect(store.activeView()).toBe('landing');
-    expect(store.theme()).toBe('dark');
+    expect(store.theme()).toBe('light');
 
     store.launchSimulator('url-shortener');
     expect(store.activeView()).toBe('studio');
@@ -107,6 +108,9 @@ describe('StudioStore', () => {
 
     store.goHome();
     expect(store.activeView()).toBe('landing');
+    expect(store.theme()).toBe('light');
+
+    store.toggleTheme();
     expect(store.theme()).toBe('dark');
   });
 
@@ -791,6 +795,21 @@ describe('StudioStore', () => {
     const history = store.telemetryHistory();
     expect(history.length).toBeGreaterThan(0);
     expect(history[history.length - 1].targetRps).toBe(15000);
+
+    // Uncapped high RPS scales cleanly without 50k cap and expands sweep curve beyond 35k
+    store.setCustomRps(250000);
+    expect(store.targetRps()).toBe(250000);
+    const highCurve = store.loadSweepCurve();
+    expect(highCurve[highCurve.length - 1].rps).toBeGreaterThanOrEqual(250000);
+
+    // Mega-scale 1.5M RPS + >64 replicas + compact formatting handle millions cleanly
+    store.setCustomRps(1500000);
+    expect(store.targetRps()).toBe(1500000);
+    expect(formatCompactRps(store.targetRps())).toBe('1.5M');
+    store.updateNode('tb-app', { replicas: 120, capacityPerReplica: 250000 });
+    const scaledApp = store.nodes().find((n) => n.id === 'tb-app')!;
+    expect(scaledApp.replicas).toBe(120);
+    expect(scaledApp.capacityPerReplica).toBe(250000);
   });
 
   it('provides component guides for all palette items and manages Learn More modal state', () => {

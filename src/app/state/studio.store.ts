@@ -51,6 +51,7 @@ import {
   resolveNodeFlow as resolveNodeFlowDefaults,
 } from '../models/architecture.models';
 import {
+  buildLoadSweepSteps,
   calculateCapacityEstimates,
   calculateInfraCostBreakdown,
   computeLoadSweepCurve,
@@ -205,8 +206,8 @@ export class StudioStore {
   readonly evaluationResult = signal<MockEvaluationResult | null>(null);
   readonly liveAnnouncement = signal<string>('');
 
-  // Per-view theme defaults: Dark on Landing Page, Light on Canvas Studio
-  readonly landingTheme = signal<'light' | 'dark'>('dark');
+  // Per-view theme defaults: Light editorial theme on Landing Page and Canvas Studio
+  readonly landingTheme = signal<'light' | 'dark'>('light');
   readonly studioTheme = signal<'light' | 'dark'>('light');
   readonly theme = computed<'light' | 'dark'>(() =>
     this.activeView() === 'landing' ? this.landingTheme() : this.studioTheme(),
@@ -268,7 +269,7 @@ export class StudioStore {
   );
 
   readonly loadSweepCurve = computed<LoadSweepPoint[]>(() =>
-    computeLoadSweepCurve(this.nodes(), this.edges()),
+    computeLoadSweepCurve(this.nodes(), this.edges(), buildLoadSweepSteps(this.targetRps())),
   );
 
   readonly selectedNode = computed(() => {
@@ -1342,7 +1343,8 @@ export class StudioStore {
 
   setCustomRps(rps: number): void {
     this.loadProfile.set('custom');
-    this.customRps.set(Math.max(200, Math.min(50000, Math.round(rps))));
+    const safeRps = Number.isFinite(rps) ? Math.round(rps) : 200;
+    this.customRps.set(Math.max(200, safeRps));
   }
 
   toggleSimulation(): void {
@@ -1497,7 +1499,7 @@ export class StudioStore {
   }
 
   applyCapacityPeakToLoadTest(): void {
-    const peak = Math.max(500, Math.min(50000, this.capacityEstimates().peakRps));
+    const peak = Math.max(500, Math.round(this.capacityEstimates().peakRps));
     this.setCustomRps(peak);
     this.capacityDrawerOpen.set(false);
     this.announce(`Applied calculated peak load (${peak.toLocaleString()} RPS) to simulator.`);
@@ -1929,15 +1931,15 @@ export class StudioStore {
         if (node.id !== id) return node;
         const nextReplicas =
           patch.replicas !== undefined
-            ? Math.max(1, Math.min(64, Math.round(Number(patch.replicas) || 1)))
+            ? Math.max(1, Math.round(Number(patch.replicas) || 1))
             : node.replicas;
         const nextCap =
           patch.capacityPerReplica !== undefined
-            ? Math.max(100, Math.min(100000, Math.round(Number(patch.capacityPerReplica) || 500)))
+            ? Math.max(100, Math.round(Number(patch.capacityPerReplica) || 500))
             : node.capacityPerReplica;
         const nextCost =
           patch.costPerReplica !== undefined
-            ? Math.max(0, Math.min(50000, Math.round(Number(patch.costPerReplica) || 0)))
+            ? Math.max(0, Math.round(Number(patch.costPerReplica) || 0))
             : node.costPerReplica;
         const nextCacheHit =
           patch.cacheHitRatio !== undefined

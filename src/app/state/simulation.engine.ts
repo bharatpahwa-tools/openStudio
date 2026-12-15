@@ -830,6 +830,26 @@ export const DEFAULT_LOAD_SWEEP_STEPS = [
   500, 1500, 3000, 5000, 7500, 10000, 12500, 15000, 18000, 22000, 26000, 30000, 35000,
 ] as const;
 
+export function buildLoadSweepSteps(targetRps = 7500): number[] {
+  if (!Number.isFinite(targetRps) || targetRps <= 28000) {
+    return [...DEFAULT_LOAD_SWEEP_STEPS];
+  }
+  const ceiling = Math.max(35000, Math.ceil((targetRps * 1.25) / 1000) * 1000);
+  const count = 13;
+  const steps: number[] = [];
+  for (let i = 0; i < count; i++) {
+    const ratio = i / (count - 1);
+    const val = i === 0 ? 500 : Math.round((500 + (ceiling - 500) * ratio) / 500) * 500;
+    if (steps.length === 0 || val > steps[steps.length - 1]) {
+      steps.push(val);
+    }
+  }
+  if (steps[steps.length - 1] < ceiling) {
+    steps[steps.length - 1] = ceiling;
+  }
+  return steps;
+}
+
 export function computeLoadSweepCurve(
   nodes: ArchNode[],
   edges: ArchEdge[],

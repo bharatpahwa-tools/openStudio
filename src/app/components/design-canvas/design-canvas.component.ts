@@ -139,6 +139,9 @@ export class DesignCanvasComponent {
   } | null = null;
   protected readonly NODE_WIDTH = NODE_WIDTH;
   protected readonly NODE_HEIGHT = NODE_HEIGHT;
+  protected readonly rpsSliderMax = computed(() =>
+    Math.max(50000, Math.ceil((this.store.targetRps() * 1.5) / 5000) * 5000),
+  );
   protected readonly conditionLabel = (condition?: EdgeCondition): string =>
     edgeConditionLabel(condition);
   protected readonly draggingNodeId = signal<string | null>(null);
@@ -263,7 +266,11 @@ export class DesignCanvasComponent {
 
       const packetDurationSec =
         telem.rps > 0
-          ? Number(Math.max(0.75, Math.min(2.4, 2.5 - telem.rps / 9000)).toFixed(2))
+          ? Number(
+              Math.max(0.55, Math.min(2.4, 2.8 - Math.log10(Math.max(100, telem.rps)) * 0.4)).toFixed(
+                2,
+              ),
+            )
           : 2.0;
 
       result.push({
@@ -519,6 +526,15 @@ export class DesignCanvasComponent {
   protected onRpsSliderInput(event: Event): void {
     const val = Number((event.target as HTMLInputElement).value);
     this.store.setCustomRps(val);
+  }
+
+  protected onRpsNumberCommit(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const parsed = Number(input.value);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      this.store.setCustomRps(parsed);
+    }
+    input.value = String(this.store.targetRps());
   }
 
   protected onCanvasClick(event: MouseEvent): void {

@@ -4,6 +4,7 @@
       "source": "/(.*)",
       "headers": [
         { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "X-Frame-Options", "value": "DENY" },
         { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" }
       ]
     },
@@ -12,7 +13,7 @@
       "headers": [{ "key": "Cache-Control", "value": "public, max-age=3600, must-revalidate" }]
     },
     {
-      "source": "/(og-card\\.png|apple-touch-icon\\.png|favicon\\.svg|favicon\\.ico)",
+      "source": "/(hero-architecture\\.jpg|hero-architecture-sm\\.jpg|og-card\\.png|og-card\\.svg|apple-touch-icon\\.png|favicon\\.svg|favicon\\.ico|site\\.webmanifest)",
       "headers": [
         { "key": "Cache-Control", "value": "public, max-age=86400, stale-while-revalidate=604800" }
       ]

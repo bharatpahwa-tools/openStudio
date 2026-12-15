@@ -44,15 +44,26 @@
         </div>
 
         <div class="rps-slider-wrap">
-          <label for="rps-slider" class="slider-label">
-            <strong>{{ store.targetRps().toLocaleString() }}</strong> req/s
+          <label for="rps-number-input" class="slider-label">
+            <input
+              id="rps-number-input"
+              type="number"
+              class="rps-number-input"
+              min="200"
+              step="500"
+              aria-label="Target traffic in requests per second"
+              [value]="store.targetRps()"
+              (change)="onRpsNumberCommit($event)"
+            />
+            <span>req/s</span>
           </label>
           <input
             id="rps-slider"
             type="range"
             min="500"
-            max="35000"
+            [attr.max]="rpsSliderMax()"
             step="500"
+            aria-label="Traffic load slider"
             [value]="store.targetRps()"
             (input)="onRpsSliderInput($event)"
           />

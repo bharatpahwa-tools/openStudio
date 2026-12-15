@@ -11,7 +11,7 @@
         <span class="eyebrow">Request Telemetry &amp; Load Curves</span>
         <h1 id="charts-dialog-title" class="dialog-title">Request Analytics &amp; Graphs</h1>
         <p class="dialog-sub">
-          Live sweep from 500 to 35,000 req/s reflecting replicas, cache hits, edge multipliers, and chaos states.
+          Live sweep from 500 to {{ maxCurveEndpointRps().toLocaleString() }} req/s reflecting replicas, cache hits, edge multipliers, and chaos states.
         </p>
       </div>
       <div class="header-actions">
@@ -48,7 +48,7 @@
           @if (saturationRps(); as sat) {
             {{ formatRps(sat) }} req/s
           } @else {
-            &gt;35k req/s
+            &gt;{{ formatRps(maxCurveEndpointRps()) }} req/s
           }
         </strong>
       </div>
